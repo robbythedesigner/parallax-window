@@ -1,0 +1,1617 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Parallax Window — 3D Head Tracking</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06090f;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    #canvas-container canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Subtle screen-plane frame overlay (Z = 0 indicator) */
+    #screen-frame {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: inset 0 0 28px rgba(14, 165, 233, 0.08);
+      transition: opacity 0.25s ease;
+    }
+
+    #screen-frame .corner {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: rgba(56, 189, 248, 0.6);
+      border-style: solid;
+    }
+    #screen-frame .tl { top: 6px; left: 6px; border-width: 2px 0 0 2px; border-radius: 3px 0 0 0; }
+    #screen-frame .tr { top: 6px; right: 6px; border-width: 2px 2px 0 0; border-radius: 0 3px 0 0; }
+    #screen-frame .bl { bottom: 6px; left: 6px; border-width: 0 0 2px 2px; border-radius: 0 0 0 3px; }
+    #screen-frame .br { bottom: 6px; right: 6px; border-width: 0 2px 2px 0; border-radius: 0 0 3px 0; }
+
+    .glass {
+      background: rgba(11, 17, 29, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+    }
+
+    /* Custom slider styling */
+    input[type="range"].hud-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.26);
+      outline: none;
+    }
+    input[type="range"].hud-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0b111d;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+    input[type="range"].hud-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0b111d;
+      cursor: pointer;
+    }
+
+    /* PiP Webcam Preview */
+    #pip-wrap {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      width: 176px;
+      aspect-ratio: 4 / 3;
+      z-index: 25;
+      border-radius: 12px;
+      overflow: hidden;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #pip-wrap.hidden-pip {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px) scale(0.95);
+    }
+    #webcam-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    #pip-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Status toast */
+    #toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 40;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .hud-hidden .hud-el {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .pulse-dot {
+      animation: pulse-ring 1.8s ease-in-out infinite;
+    }
+    @keyframes pulse-ring {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    @media (max-width: 640px) {
+      #pip-wrap {
+        width: 128px;
+        bottom: 56px;
+        right: 12px;
+      }
+      #controls-panel {
+        width: calc(100vw - 24px) !important;
+        max-width: 320px;
+      }
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}.fixed{position:fixed}.absolute{position:absolute}.inset-0{inset:0px}.bottom-3{bottom:0.75rem}.left-1\.5{left:0.375rem}.left-3{left:0.75rem}.right-1\.5{right:0.375rem}.right-3{right:0.75rem}.top-1\.5{top:0.375rem}.top-14{top:3.5rem}.top-3{top:0.75rem}.z-20{z-index:20}.z-30{z-index:30}.z-50{z-index:50}.mb-2{margin-bottom:0.5rem}.block{display:block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-2\.5{height:0.625rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-8{height:2rem}.w-2\.5{width:0.625rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-72{width:18rem}.w-8{width:2rem}.w-full{width:100%}.w-px{width:1px}.min-w-0{min-width:0px}.max-w-\[90vw\]{max-width:90vw}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-y-2{--tw-translate-y:-0.5rem;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.border{border-width:1px}.border-t{border-top-width:1px}.border-amber-400\/35{border-color:rgb(251 191 36 / 0.35)}.border-sky-400\/25{border-color:rgb(56 189 248 / 0.25)}.border-sky-400\/50{border-color:rgb(56 189 248 / 0.5)}.border-slate-600\/60{border-color:rgb(71 85 105 / 0.6)}.border-slate-700\/50{border-color:rgb(51 65 85 / 0.5)}.border-slate-700\/60{border-color:rgb(51 65 85 / 0.6)}.border-slate-700\/70{border-color:rgb(51 65 85 / 0.7)}.border-violet-400\/40{border-color:rgb(167 139 250 / 0.4)}.bg-amber-500\/15{background-color:rgb(245 158 11 / 0.15)}.bg-sky-400{--tw-bg-opacity:1;background-color:rgb(56 189 248 / var(--tw-bg-opacity, 1))}.bg-sky-500\/15{background-color:rgb(14 165 233 / 0.15)}.bg-sky-500\/20{background-color:rgb(14 165 233 / 0.2)}.bg-slate-600\/60{background-color:rgb(71 85 105 / 0.6)}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.bg-slate-800\/50{background-color:rgb(30 41 59 / 0.5)}.bg-slate-950\/60{background-color:rgb(2 6 23 / 0.6)}.bg-slate-950\/75{background-color:rgb(2 6 23 / 0.75)}.bg-violet-500\/20{background-color:rgb(139 92 246 / 0.2)}.p-1{padding:0.25rem}.p-2{padding:0.5rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.font-sans{font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[9px\]{font-size:9px}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.tracking-tight{letter-spacing:-0.025em}.tracking-wider{letter-spacing:0.05em}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.text-sky-200{--tw-text-opacity:1;color:rgb(186 230 253 / var(--tw-text-opacity, 1))}.text-sky-300{--tw-text-opacity:1;color:rgb(125 211 252 / var(--tw-text-opacity, 1))}.text-sky-400{--tw-text-opacity:1;color:rgb(56 189 248 / var(--tw-text-opacity, 1))}.text-slate-100{--tw-text-opacity:1;color:rgb(241 245 249 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-600{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.text-violet-200{--tw-text-opacity:1;color:rgb(221 214 254 / var(--tw-text-opacity, 1))}.accent-sky-400{accent-color:#38bdf8}.opacity-0{opacity:0}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-200{transition-duration:200ms}.hover\:bg-sky-500\/30:hover{background-color:rgb(14 165 233 / 0.3)}.hover\:bg-slate-700\/60:hover{background-color:rgb(51 65 85 / 0.6)}.hover\:bg-slate-800\/80:hover{background-color:rgb(30 41 59 / 0.8)}.hover\:bg-violet-500\/30:hover{background-color:rgb(139 92 246 / 0.3)}.hover\:text-sky-300:hover{--tw-text-opacity:1;color:rgb(125 211 252 / var(--tw-text-opacity, 1))}.hover\:text-slate-200:hover{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.active\:scale-95:active{--tw-scale-x:.95;--tw-scale-y:.95;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@media (min-width: 640px){.sm\:inline-block{display:inline-block}.sm\:inline{display:inline}.sm\:hidden{display:none}.sm\:gap-2{gap:0.5rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}}</style><style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}.fixed{position:fixed}.absolute{position:absolute}.inset-0{inset:0px}.bottom-3{bottom:0.75rem}.left-1\.5{left:0.375rem}.left-3{left:0.75rem}.right-1\.5{right:0.375rem}.right-3{right:0.75rem}.top-1\.5{top:0.375rem}.top-14{top:3.5rem}.top-3{top:0.75rem}.z-20{z-index:20}.z-30{z-index:30}.z-50{z-index:50}.mb-2{margin-bottom:0.5rem}.block{display:block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-2\.5{height:0.625rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-8{height:2rem}.w-2\.5{width:0.625rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-72{width:18rem}.w-8{width:2rem}.w-full{width:100%}.w-px{width:1px}.min-w-0{min-width:0px}.max-w-\[90vw\]{max-width:90vw}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-y-2{--tw-translate-y:-0.5rem;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.border{border-width:1px}.border-t{border-top-width:1px}.border-amber-400\/35{border-color:rgb(251 191 36 / 0.35)}.border-sky-400\/25{border-color:rgb(56 189 248 / 0.25)}.border-sky-400\/50{border-color:rgb(56 189 248 / 0.5)}.border-slate-600\/60{border-color:rgb(71 85 105 / 0.6)}.border-slate-700\/50{border-color:rgb(51 65 85 / 0.5)}.border-slate-700\/60{border-color:rgb(51 65 85 / 0.6)}.border-slate-700\/70{border-color:rgb(51 65 85 / 0.7)}.border-violet-400\/40{border-color:rgb(167 139 250 / 0.4)}.bg-amber-500\/15{background-color:rgb(245 158 11 / 0.15)}.bg-sky-400{--tw-bg-opacity:1;background-color:rgb(56 189 248 / var(--tw-bg-opacity, 1))}.bg-sky-500\/15{background-color:rgb(14 165 233 / 0.15)}.bg-sky-500\/20{background-color:rgb(14 165 233 / 0.2)}.bg-slate-600\/60{background-color:rgb(71 85 105 / 0.6)}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.bg-slate-800\/50{background-color:rgb(30 41 59 / 0.5)}.bg-slate-950\/60{background-color:rgb(2 6 23 / 0.6)}.bg-slate-950\/75{background-color:rgb(2 6 23 / 0.75)}.bg-violet-500\/20{background-color:rgb(139 92 246 / 0.2)}.p-1{padding:0.25rem}.p-2{padding:0.5rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.font-sans{font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[9px\]{font-size:9px}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.tracking-tight{letter-spacing:-0.025em}.tracking-wider{letter-spacing:0.05em}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.text-sky-200{--tw-text-opacity:1;color:rgb(186 230 253 / var(--tw-text-opacity, 1))}.text-sky-300{--tw-text-opacity:1;color:rgb(125 211 252 / var(--tw-text-opacity, 1))}.text-sky-400{--tw-text-opacity:1;color:rgb(56 189 248 / var(--tw-text-opacity, 1))}.text-slate-100{--tw-text-opacity:1;color:rgb(241 245 249 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-600{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.text-violet-200{--tw-text-opacity:1;color:rgb(221 214 254 / var(--tw-text-opacity, 1))}.accent-sky-400{accent-color:#38bdf8}.opacity-0{opacity:0}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-200{transition-duration:200ms}.hover\:bg-sky-500\/30:hover{background-color:rgb(14 165 233 / 0.3)}.hover\:bg-slate-700\/60:hover{background-color:rgb(51 65 85 / 0.6)}.hover\:bg-slate-800\/80:hover{background-color:rgb(30 41 59 / 0.8)}.hover\:bg-violet-500\/30:hover{background-color:rgb(139 92 246 / 0.3)}.hover\:text-sky-300:hover{--tw-text-opacity:1;color:rgb(125 211 252 / var(--tw-text-opacity, 1))}.hover\:text-slate-200:hover{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.active\:scale-95:active{--tw-scale-x:.95;--tw-scale-y:.95;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@media (min-width: 640px){.sm\:inline-block{display:inline-block}.sm\:inline{display:inline}.sm\:hidden{display:none}.sm\:gap-2{gap:0.5rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}}</style></head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <div id="canvas-container" aria-label="Interactive 3D parallax viewport"><canvas width="720" height="1348" style="display: block; width: 360px; height: 674px;"></canvas><canvas width="720" height="1348" style="display: block; width: 360px; height: 674px;"></canvas></div>
+
+  <!-- Screen Plane Z=0 Reference Frame -->
+  <div id="screen-frame">
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+  </div>
+
+  <!-- Top HUD Bar -->
+  <header class="hud-el fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-200">
+    <!-- Left: Title & Mode Badge -->
+    <div class="glass pointer-events-auto rounded-full px-3.5 py-2 flex items-center gap-2.5 min-w-0">
+      <div class="w-2.5 h-2.5 rounded-full shrink-0 bg-sky-400" id="status-dot"></div>
+      <span class="text-xs sm:text-sm font-semibold tracking-tight text-slate-100 whitespace-nowrap">Parallax Window</span>
+      <span class="hidden sm:inline-block h-3.5 w-px bg-slate-600/60"></span>
+      <span id="mode-badge" class="text-[11px] font-medium text-sky-300 bg-sky-500/15 border border-sky-400/25 rounded-full px-2 py-0.5 whitespace-nowrap">Pointer</span>
+    </div>
+
+    <!-- Right: Action Buttons -->
+    <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="btn-camera" type="button" title="Enable Head Tracking (C)" class="glass hover:bg-slate-800/80 active:scale-95 transition-all rounded-full px-3 py-2 text-xs font-medium text-slate-100 flex items-center gap-1.5 cursor-pointer">
+        <svg id="icon-cam" class="w-3.5 h-3.5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 7l-7 5 7 5V7z"></path>
+          <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+        </svg>
+        <span id="btn-camera-label" class="hidden sm:inline">Head Tracking</span>
+        <span class="sm:hidden">Cam</span>
+      </button>
+
+      <button id="btn-calibrate" type="button" title="Recalibrate Center (R)" class="glass hover:bg-slate-800/80 active:scale-95 transition-all rounded-full p-2 text-slate-200 flex items-center justify-center cursor-pointer" aria-label="Recalibrate center position">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+        </svg>
+      </button>
+
+      <button id="btn-controls" type="button" title="Toggle Settings" aria-expanded="false" class="glass hover:bg-slate-800/80 active:scale-95 transition-all rounded-full px-3 py-2 text-xs font-medium text-slate-100 flex items-center gap-1.5 cursor-pointer">
+        <svg class="w-3.5 h-3.5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"></line>
+          <line x1="4" y1="10" x2="4" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="12"></line>
+          <line x1="12" y1="8" x2="12" y2="3"></line>
+          <line x1="20" y1="21" x2="20" y2="16"></line>
+          <line x1="20" y1="12" x2="20" y2="3"></line>
+          <line x1="1" y1="14" x2="7" y2="14"></line>
+          <line x1="9" y1="8" x2="15" y2="8"></line>
+          <line x1="17" y1="16" x2="23" y2="16"></line>
+        </svg>
+        <span class="hidden sm:inline">Controls</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Message -->
+  <div id="toast" class="glass rounded-full px-4 py-1.5 text-xs font-medium text-slate-100 whitespace-nowrap max-w-[90vw] truncate">Requesting camera access...</div>
+
+  <!-- Camera Access Help Modal -->
+  <div id="cam-help-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm hidden">
+    <div class="glass max-w-sm w-full rounded-2xl p-5 space-y-3 border border-slate-700/70">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"></path>
+              <line x1="1" y1="1" x2="23" y2="23"></line>
+            </svg>
+          </div>
+          <h2 id="cam-help-title" class="text-sm font-semibold text-slate-100">Camera permission blocked</h2>
+        </div>
+        <button id="btn-cam-help-close" type="button" aria-label="Close" class="text-slate-400 hover:text-slate-200 p-1 cursor-pointer">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <p id="cam-help-body" class="text-xs leading-relaxed text-slate-300">Camera access was denied or restricted by this preview window. Download and open parallax-window.html directly in your browser so it can ask for camera permission.</p>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button id="btn-download-html" type="button" class="flex-1 rounded-lg py-2 px-3 text-xs font-medium bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 transition-all cursor-pointer">Download HTML</button>
+        <button id="btn-use-orbit" type="button" class="flex-1 rounded-lg py-2 px-3 text-xs font-medium bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 transition-all cursor-pointer">Try Orbit Demo</button>
+      </div>
+      <button id="btn-keep-pointer" type="button" class="w-full rounded-lg py-1.5 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition-all cursor-pointer">Continue with Mouse / Touch</button>
+    </div>
+  </div>
+
+  <!-- Collapsible Settings Drawer -->
+  <aside id="controls-panel" class="hud-el glass fixed top-14 right-3 z-30 w-72 rounded-2xl p-4 space-y-4 transition-all duration-200 opacity-0 pointer-events-none -translate-y-2">
+    <!-- Scene Presets -->
+    <div>
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Scene</span>
+        <span class="text-[10px] text-slate-500">Keys 1–3</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button type="button" data-scene="room" class="scene-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer bg-sky-500/20 border-sky-400/50 text-sky-200">Room</button>
+        <button type="button" data-scene="space" class="scene-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer bg-slate-800/50 border-slate-700/60 text-slate-300 hover:bg-slate-700/60">Space</button>
+        <button type="button" data-scene="gallery" class="scene-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer bg-slate-800/50 border-slate-700/60 text-slate-300 hover:bg-slate-700/60">Gallery</button>
+      </div>
+    </div>
+
+    <!-- Tracking Input Mode -->
+    <div>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">Tracking Source</span>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button type="button" data-mode="pointer" class="mode-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer bg-sky-500/20 border-sky-400/50 text-sky-200">Pointer</button>
+        <button type="button" data-mode="camera" class="mode-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer bg-slate-800/50 border-slate-700/60 text-slate-300 hover:bg-slate-700/60">Camera</button>
+        <button type="button" data-mode="auto" class="mode-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer bg-slate-800/50 border-slate-700/60 text-slate-300 hover:bg-slate-700/60">Orbit</button>
+      </div>
+    </div>
+
+    <!-- Parallax Strength -->
+    <div class="space-y-1.5">
+      <div class="flex justify-between items-center text-xs">
+        <span class="text-slate-300 font-medium">Parallax Depth</span>
+        <span id="val-strength" class="font-mono text-sky-300 text-[11px]">1.35x</span>
+      </div>
+      <input id="slider-strength" type="range" min="0.2" max="2.6" step="0.05" value="1.35" class="hud-slider">
+    </div>
+
+    <!-- Smoothing -->
+    <div class="space-y-1.5">
+      <div class="flex justify-between items-center text-xs">
+        <span class="text-slate-300 font-medium">Smoothing</span>
+        <span id="val-smooth" class="font-mono text-sky-300 text-[11px]">0.14</span>
+      </div>
+      <input id="slider-smooth" type="range" min="0.04" max="0.45" step="0.01" value="0.14" class="hud-slider">
+    </div>
+
+    <!-- Toggles -->
+    <div class="space-y-2.5 pt-1 border-t border-slate-700/50">
+      <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+        <span>Z-Depth Lean Zoom</span>
+        <input id="toggle-zdepth" type="checkbox" checked="" class="accent-sky-400 w-4 h-4 rounded cursor-pointer">
+      </label>
+      <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+        <span>Mirror X Axis</span>
+        <input id="toggle-mirrorx" type="checkbox" class="accent-sky-400 w-4 h-4 rounded cursor-pointer">
+      </label>
+      <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+        <span>Invert Y Axis</span>
+        <input id="toggle-inverty" type="checkbox" class="accent-sky-400 w-4 h-4 rounded cursor-pointer">
+      </label>
+      <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+        <span>Show Screen Frame (Z=0)</span>
+        <input id="toggle-frame" type="checkbox" checked="" class="accent-sky-400 w-4 h-4 rounded cursor-pointer">
+      </label>
+    </div>
+
+    <!-- Footer Reset -->
+    <div class="flex items-center justify-between pt-2 border-t border-slate-700/50 text-[11px] text-slate-400">
+      <span>Press <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600/60 text-slate-300">H</kbd> to hide UI</span>
+      <div class="flex items-center gap-3">
+        <button id="btn-controls-download" type="button" class="text-slate-300 hover:text-white font-medium cursor-pointer">Save HTML</button>
+        <button id="btn-reset" type="button" class="text-sky-400 hover:text-sky-300 font-medium cursor-pointer">Reset</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom-Left Live Readout Pill -->
+  <div class="hud-el glass fixed bottom-3 left-3 z-20 rounded-full px-3 py-1.5 flex items-center gap-3 text-[11px] font-mono text-slate-300 transition-opacity duration-200">
+    <span>X <span id="readout-x" class="text-sky-300">+0.10</span></span>
+    <span>Y <span id="readout-y" class="text-sky-300">+0.63</span></span>
+    <span>Z <span id="readout-z" class="text-emerald-300">3.20</span></span>
+    <span class="hidden sm:inline text-slate-600">|</span>
+    <span id="readout-engine" class="hidden sm:inline text-slate-400 font-sans">Move mouse / touch</span>
+  </div>
+
+  <!-- Bottom-Right Mirrored Webcam PiP -->
+  <div id="pip-wrap" class="hud-el glass hidden-pip">
+    <video id="webcam-video" autoplay="" playsinline="" muted=""></video>
+    <canvas id="pip-overlay"></canvas>
+    <div class="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between pointer-events-none">
+      <span id="pip-label" class="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-950/75 text-sky-300">Tracking</span>
+      <span id="pip-conf" class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-950/75 text-slate-300">--</span>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // STATE & CONFIG
+      // ============================================================
+      const DEFAULTS = {
+        scene: 'room',
+        mode: 'pointer', // 'pointer' | 'camera' | 'auto'
+        strength: 1.35,
+        smoothing: 0.14,
+        zDepthEnabled: true,
+        mirrorX: false,
+        invertY: false,
+        showFrame: true,
+        baseEyeZ: 3.2,
+      };
+
+      const state = Object.assign({}, DEFAULTS, {
+        hudHidden: false,
+        controlsOpen: false,
+        // Normalized raw input (-1..1 for x,y; 0..1 relative zoom offset for z)
+        rawX: 0,
+        rawY: 0,
+        rawZ: 0,
+        // Calibration neutral pose
+        calX: 0,
+        calY: 0,
+        calZ: 0,
+        // Smoothed viewer eye position (normalized)
+        eyeX: 0,
+        eyeY: 0,
+        eyeZ: DEFAULTS.baseEyeZ,
+        // Tracking internals
+        cameraActive: false,
+        cameraLoading: false,
+        trackerEngine: 'none', // 'mediapipe' | 'motion' | 'none'
+        faceDetected: false,
+        lastFaceSeen: 0,
+        autoPhase: 0,
+      });
+
+      // DOM elements
+      const container = document.getElementById('canvas-container');
+      const screenFrame = document.getElementById('screen-frame');
+      const statusDot = document.getElementById('status-dot');
+      const modeBadge = document.getElementById('mode-badge');
+      const btnCamera = document.getElementById('btn-camera');
+      const btnCameraLabel = document.getElementById('btn-camera-label');
+      const btnCalibrate = document.getElementById('btn-calibrate');
+      const btnControls = document.getElementById('btn-controls');
+      const controlsPanel = document.getElementById('controls-panel');
+      const toastEl = document.getElementById('toast');
+      const pipWrap = document.getElementById('pip-wrap');
+      const webcamVideo = document.getElementById('webcam-video');
+      const pipOverlay = document.getElementById('pip-overlay');
+      const pipCtx = pipOverlay.getContext('2d');
+      const pipLabel = document.getElementById('pip-label');
+      const pipConf = document.getElementById('pip-conf');
+
+      const readoutX = document.getElementById('readout-x');
+      const readoutY = document.getElementById('readout-y');
+      const readoutZ = document.getElementById('readout-z');
+      const readoutEngine = document.getElementById('readout-engine');
+
+      const sliderStrength = document.getElementById('slider-strength');
+      const valStrength = document.getElementById('val-strength');
+      const sliderSmooth = document.getElementById('slider-smooth');
+      const valSmooth = document.getElementById('val-smooth');
+      const toggleZDepth = document.getElementById('toggle-zdepth');
+      const toggleMirrorX = document.getElementById('toggle-mirrorx');
+      const toggleInvertY = document.getElementById('toggle-inverty');
+      const toggleFrame = document.getElementById('toggle-frame');
+      const btnReset = document.getElementById('btn-reset');
+      const btnControlsDownload = document.getElementById('btn-controls-download');
+      const camHelpModal = document.getElementById('cam-help-modal');
+      const camHelpTitle = document.getElementById('cam-help-title');
+      const camHelpBody = document.getElementById('cam-help-body');
+      const btnCamHelpClose = document.getElementById('btn-cam-help-close');
+      const btnDownloadHtml = document.getElementById('btn-download-html');
+      const btnUseOrbit = document.getElementById('btn-use-orbit');
+      const btnKeepPointer = document.getElementById('btn-keep-pointer');
+
+      function showCamHelp(title, body) {
+        camHelpTitle.textContent = title;
+        camHelpBody.textContent = body;
+        camHelpModal.classList.remove('hidden');
+      }
+
+      function hideCamHelp() {
+        camHelpModal.classList.add('hidden');
+      }
+
+      function downloadSelfHtml() {
+        try {
+          const clone = document.documentElement.cloneNode(true);
+          const modal = clone.querySelector('#cam-help-modal');
+          if (modal) modal.classList.add('hidden');
+          const html = '<!DOCTYPE html>\n' + clone.outerHTML;
+          const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'parallax-window.html';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('Saved parallax-window.html — open it in your browser');
+        } catch (err) {
+          showToast('Use your browser Save / Download button to open locally');
+        }
+      }
+
+      let toastTimer = null;
+      function showToast(msg, duration) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('show');
+        }, duration || 2800);
+      }
+
+      // ============================================================
+      // THREE.JS SETUP — OFF-AXIS (WINDOW / FISH-TANK VR) PROJECTION
+      // ============================================================
+      let renderer, scene, camera;
+      let worldWidth = 3.2;
+      let worldHeight = 2.0;
+      const roomDepth = 4.6;
+      const nearPlane = 0.1;
+      const farPlane = 60;
+
+      const sceneGroups = {
+        room: new THREE.Group(),
+        space: new THREE.Group(),
+        gallery: new THREE.Group(),
+      };
+      const animatedObjects = {
+        room: [],
+        space: [],
+        gallery: [],
+      };
+      let roomBoxGroup = null;
+
+      function initThree() {
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        container.appendChild(renderer.domElement);
+
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x06090f);
+        scene.fog = new THREE.FogExp2(0x06090f, 0.085);
+
+        camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, nearPlane, farPlane);
+        camera.rotation.set(0, 0, 0);
+
+        Object.values(sceneGroups).forEach((g) => scene.add(g));
+
+        updateWorldDimensions();
+        buildRoomScene();
+        buildSpaceScene();
+        buildGalleryScene();
+        applyActiveScene();
+      }
+
+      function updateWorldDimensions() {
+        const w = Math.max(window.innerWidth, 1);
+        const h = Math.max(window.innerHeight, 1);
+        const aspect = w / h;
+        worldHeight = 2.0;
+        worldWidth = worldHeight * aspect;
+        renderer.setSize(w, h);
+        rebuildRoomBox();
+      }
+
+      // Build the recessed perspective grid box matching exact screen border at Z = 0
+      function rebuildRoomBox() {
+        if (roomBoxGroup) {
+          sceneGroups.room.remove(roomBoxGroup);
+          roomBoxGroup.traverse((child) => {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+              else child.material.dispose();
+            }
+          });
+        }
+
+        roomBoxGroup = new THREE.Group();
+        const W = worldWidth;
+        const H = worldHeight;
+        const D = roomDepth;
+        const hw = W / 2;
+        const hh = H / 2;
+
+        // Subtle dark wall backing planes
+        const wallMat = new THREE.MeshStandardMaterial({
+          color: 0x0b1220,
+          roughness: 0.9,
+          metalness: 0.1,
+          side: THREE.BackSide,
+        });
+        const boxGeo = new THREE.BoxGeometry(W, H, D);
+        const walls = new THREE.Mesh(boxGeo, wallMat);
+        walls.position.set(0, 0, -D / 2);
+        roomBoxGroup.add(walls);
+
+        // Build crisp glowing depth lines along walls, floor, ceiling, and back wall
+        const linePositions = [];
+        const lineColors = [];
+        const cNear = new THREE.Color(0x38bdf8);
+        const cFar = new THREE.Color(0x1e3a5f);
+        const cBack = new THREE.Color(0x0ea5e9);
+
+        function pushSeg(x1, y1, z1, x2, y2, z2, col1, col2) {
+          linePositions.push(x1, y1, z1, x2, y2, z2);
+          lineColors.push(col1.r, col1.g, col1.b, col2.r, col2.g, col2.b);
+        }
+
+        // Longitudinal lines (depth ribs)
+        const nx = Math.max(6, Math.round(W * 2.5));
+        const ny = 6;
+        for (let i = 0; i <= nx; i++) {
+          const x = -hw + (W * i) / nx;
+          pushSeg(x, -hh, 0, x, -hh, -D, cNear, cFar); // floor
+          pushSeg(x, hh, 0, x, hh, -D, cNear, cFar);   // ceiling
+        }
+        for (let j = 0; j <= ny; j++) {
+          const y = -hh + (H * j) / ny;
+          pushSeg(-hw, y, 0, -hw, y, -D, cNear, cFar); // left wall
+          pushSeg(hw, y, 0, hw, y, -D, cNear, cFar);   // right wall
+        }
+
+        // Depth slice rings from Z=0 to Z=-D
+        const nz = 10;
+        for (let k = 0; k <= nz; k++) {
+          const t = k / nz;
+          const z = -D * t;
+          const col = cNear.clone().lerp(cFar, t * 0.85);
+          pushSeg(-hw, -hh, z, hw, -hh, z, col, col);
+          pushSeg(hw, -hh, z, hw, hh, z, col, col);
+          pushSeg(hw, hh, z, -hw, hh, z, col, col);
+          pushSeg(-hw, hh, z, -hw, -hh, z, col, col);
+        }
+
+        // Back wall interior grid
+        for (let i = 1; i < nx; i++) {
+          const x = -hw + (W * i) / nx;
+          pushSeg(x, -hh, -D + 0.002, x, hh, -D + 0.002, cBack, cFar);
+        }
+        for (let j = 1; j < ny; j++) {
+          const y = -hh + (H * j) / ny;
+          pushSeg(-hw, y, -D + 0.002, hw, y, -D + 0.002, cBack, cFar);
+        }
+
+        const gridGeo = new THREE.BufferGeometry();
+        gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+        gridGeo.setAttribute('color', new THREE.Float32BufferAttribute(lineColors, 3));
+        const gridMat = new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.72,
+        });
+        roomBoxGroup.add(new THREE.LineSegments(gridGeo, gridMat));
+
+        // Add subtle glowing target bullseye on back wall
+        const ringGeo = new THREE.RingGeometry(0.42, 0.45, 48);
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.set(0, 0, -D + 0.01);
+        roomBoxGroup.add(ring);
+
+        sceneGroups.room.add(roomBoxGroup);
+      }
+
+      // Utility: thin glowing target line from screen-depth anchor or back wall to object
+      function createTetherLine(x, y, zStart, zEnd, color) {
+        const geo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(x, y, zStart),
+          new THREE.Vector3(x, y, zEnd),
+        ]);
+        const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.4 });
+        return new THREE.Line(geo, mat);
+      }
+
+      // ============================================================
+      // SCENE 1: WINDOW BOX (Classic Pop-Out 3D Parallax Room)
+      // ============================================================
+      function buildRoomScene() {
+        const g = sceneGroups.room;
+
+        const amb = new THREE.AmbientLight(0x94a3b8, 0.65);
+        g.add(amb);
+
+        const keyLight = new THREE.PointLight(0x38bdf8, 2.0, 14);
+        keyLight.position.set(1.4, 1.3, 1.2);
+        g.add(keyLight);
+
+        const warmLight = new THREE.PointLight(0xf59e0b, 1.8, 14);
+        warmLight.position.set(-1.5, -0.9, -1.8);
+        g.add(warmLight);
+
+        const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.9);
+        rimLight.position.set(0, 1.5, 2.0);
+        g.add(rimLight);
+
+        // Hero floating metallic icosahedron (right behind screen plane)
+        const ico = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.34, 0),
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            metalness: 0.65,
+            roughness: 0.2,
+            emissive: 0x0c4a6e,
+            emissiveIntensity: 0.35,
+          })
+        );
+        ico.position.set(0, 0.04, -1.15);
+        g.add(ico);
+
+        const icoWire = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.42, 0),
+          new THREE.MeshBasicMaterial({ color: 0x7dd3fc, wireframe: true, transparent: true, opacity: 0.35 })
+        );
+        ico.add(icoWire);
+        animatedObjects.room.push({ obj: ico, baseY: 0.04, speed: 0.7, amp: 0.06, rotX: 0.35, rotY: 0.55 });
+
+        // POP-OUT object #1: Glowing amber sphere floating IN FRONT of screen plane (Z > 0)!
+        const popSphere = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 32, 32),
+          new THREE.MeshStandardMaterial({
+            color: 0xf59e0b,
+            metalness: 0.45,
+            roughness: 0.16,
+            emissive: 0x92400e,
+            emissiveIntensity: 0.4,
+          })
+        );
+        popSphere.position.set(-0.62, 0.22, 0.68);
+        g.add(popSphere);
+        g.add(createTetherLine(-0.62, 0.22, 0.68, -roomDepth, 0xf59e0b));
+        animatedObjects.room.push({ obj: popSphere, baseY: 0.22, speed: 1.15, amp: 0.05, rotX: 0, rotY: 0.4 });
+
+        // POP-OUT object #2: Crisp geometric target disc sticking out on the right
+        const popTorus = new THREE.Mesh(
+          new THREE.TorusGeometry(0.17, 0.045, 20, 40),
+          new THREE.MeshStandardMaterial({
+            color: 0x2dd4bf,
+            metalness: 0.55,
+            roughness: 0.22,
+            emissive: 0x115e59,
+            emissiveIntensity: 0.35,
+          })
+        );
+        popTorus.position.set(0.68, -0.18, 0.52);
+        g.add(popTorus);
+        g.add(createTetherLine(0.68, -0.18, 0.52, -roomDepth, 0x2dd4bf));
+        animatedObjects.room.push({ obj: popTorus, baseY: -0.18, speed: 0.95, amp: 0.06, rotX: 0.6, rotY: -0.45 });
+
+        // Mid-ground nested cube (left-deep)
+        const midCube = new THREE.Mesh(
+          new THREE.BoxGeometry(0.32, 0.32, 0.32),
+          new THREE.MeshStandardMaterial({
+            color: 0xf43f5e,
+            metalness: 0.4,
+            roughness: 0.28,
+            emissive: 0x881337,
+            emissiveIntensity: 0.3,
+          })
+        );
+        midCube.position.set(-0.88, -0.34, -2.05);
+        g.add(midCube);
+        g.add(createTetherLine(-0.88, -0.34, -2.05, -roomDepth, 0xf43f5e));
+        animatedObjects.room.push({ obj: midCube, baseY: -0.34, speed: 0.8, amp: 0.07, rotX: -0.4, rotY: 0.6 });
+
+        // Mid-ground violet octahedron (right-deep)
+        const octa = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.26, 0),
+          new THREE.MeshStandardMaterial({
+            color: 0xa78bfa,
+            metalness: 0.55,
+            roughness: 0.22,
+            emissive: 0x4c1d95,
+            emissiveIntensity: 0.3,
+          })
+        );
+        octa.position.set(0.9, 0.38, -2.65);
+        g.add(octa);
+        g.add(createTetherLine(0.9, 0.38, -2.65, -roomDepth, 0xa78bfa));
+        animatedObjects.room.push({ obj: octa, baseY: 0.38, speed: 0.9, amp: 0.08, rotX: 0.3, rotY: -0.7 });
+
+        // Deep glowing torus knot
+        const knot = new THREE.Mesh(
+          new THREE.TorusKnotGeometry(0.28, 0.07, 96, 16),
+          new THREE.MeshStandardMaterial({
+            color: 0xe2e8f0,
+            metalness: 0.85,
+            roughness: 0.14,
+          })
+        );
+        knot.position.set(-0.18, 0.35, -3.55);
+        g.add(knot);
+        animatedObjects.room.push({ obj: knot, baseY: 0.35, speed: 0.6, amp: 0.05, rotX: 0.25, rotY: 0.45 });
+
+        // Small floating depth marker spheres at varied Z values
+        const depthBeads = [
+          { x: -0.38, y: -0.52, z: -0.45, r: 0.07, c: 0x38bdf8 },
+          { x: 0.36, y: 0.48, z: -0.72, r: 0.065, c: 0xfbbf24 },
+          { x: 0.18, y: -0.46, z: -1.6, r: 0.085, c: 0x2dd4bf },
+          { x: -0.52, y: 0.56, z: -2.95, r: 0.095, c: 0xfb7185 },
+          { x: 0.58, y: -0.48, z: -3.45, r: 0.1, c: 0x818cf8 },
+        ];
+        depthBeads.forEach((b, idx) => {
+          const m = new THREE.Mesh(
+            new THREE.SphereGeometry(b.r, 24, 24),
+            new THREE.MeshStandardMaterial({ color: b.c, metalness: 0.35, roughness: 0.2, emissive: b.c, emissiveIntensity: 0.22 })
+          );
+          m.position.set(b.x, b.y, b.z);
+          g.add(m);
+          animatedObjects.room.push({ obj: m, baseY: b.y, speed: 1.0 + idx * 0.18, amp: 0.04, rotX: 0, rotY: 0 });
+        });
+
+        // Subtle floating dust particles across depth volume
+        const pCount = 260;
+        const pPos = new Float32Array(pCount * 3);
+        for (let i = 0; i < pCount; i++) {
+          pPos[i * 3] = (Math.random() - 0.5) * 4.4;
+          pPos[i * 3 + 1] = (Math.random() - 0.5) * 2.2;
+          pPos[i * 3 + 2] = -Math.random() * (roomDepth + 0.4) + 0.85;
+        }
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+        const pMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.022, transparent: true, opacity: 0.5 });
+        const pts = new THREE.Points(pGeo, pMat);
+        g.add(pts);
+      }
+
+      // ============================================================
+      // SCENE 2: DEEP SPACE DIORAMA
+      // ============================================================
+      function buildSpaceScene() {
+        const g = sceneGroups.space;
+
+        g.add(new THREE.AmbientLight(0x334155, 0.7));
+        const sunLight = new THREE.PointLight(0xfff1d6, 2.5, 25);
+        sunLight.position.set(2.5, 1.4, -3.5);
+        g.add(sunLight);
+
+        const nebulaLight = new THREE.PointLight(0x818cf8, 1.8, 18);
+        nebulaLight.position.set(-2.2, -1.2, -1.5);
+        g.add(nebulaLight);
+
+        // Starfield spanning deep background to foreground
+        const sCount = 900;
+        const sPos = new Float32Array(sCount * 3);
+        const sCol = new Float32Array(sCount * 3);
+        const starPalette = [
+          new THREE.Color(0xffffff),
+          new THREE.Color(0xbae6fd),
+          new THREE.Color(0xfef08a),
+          new THREE.Color(0xc4b5fd),
+        ];
+        for (let i = 0; i < sCount; i++) {
+          sPos[i * 3] = (Math.random() - 0.5) * 14;
+          sPos[i * 3 + 1] = (Math.random() - 0.5) * 9;
+          sPos[i * 3 + 2] = -Math.random() * 14 + 0.9;
+          const col = starPalette[i % starPalette.length];
+          sCol[i * 3] = col.r;
+          sCol[i * 3 + 1] = col.g;
+          sCol[i * 3 + 2] = col.b;
+        }
+        const sGeo = new THREE.BufferGeometry();
+        sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+        sGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
+        g.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ size: 0.032, vertexColors: true, transparent: true, opacity: 0.85 })));
+
+        // Hero ringed planet
+        const planetGroup = new THREE.Group();
+        planetGroup.position.set(-0.2, -0.05, -2.15);
+        planetGroup.rotation.set(0.32, 0.2, -0.22);
+
+        const planet = new THREE.Mesh(
+          new THREE.SphereGeometry(0.58, 48, 48),
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            roughness: 0.6,
+            metalness: 0.15,
+            emissive: 0x0c4a6e,
+            emissiveIntensity: 0.28,
+          })
+        );
+        planetGroup.add(planet);
+
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.76, 1.15, 72),
+          new THREE.MeshStandardMaterial({
+            color: 0xfde68a,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.55,
+            roughness: 0.7,
+          })
+        );
+        ring.rotation.x = Math.PI / 2;
+        planetGroup.add(ring);
+
+        const innerRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.68, 0.74, 72),
+          new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide, transparent: true, opacity: 0.4 })
+        );
+        innerRing.rotation.x = Math.PI / 2;
+        planetGroup.add(innerRing);
+
+        g.add(planetGroup);
+        animatedObjects.space.push({ obj: planetGroup, baseY: -0.05, speed: 0.45, amp: 0.04, rotX: 0, rotY: 0.14 });
+
+        // Foreground orbiting moon (pops out close to Z=0!)
+        const moon = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 32, 32),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85, metalness: 0.1 })
+        );
+        moon.position.set(0.66, 0.28, 0.55);
+        g.add(moon);
+        animatedObjects.space.push({ obj: moon, baseY: 0.28, speed: 0.85, amp: 0.05, rotX: 0.1, rotY: 0.3 });
+
+        // Foreground crystal asteroid (left pop-out)
+        const ast = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.13, 0),
+          new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8, metalness: 0.2 })
+        );
+        ast.position.set(-0.78, -0.32, 0.42);
+        g.add(ast);
+        animatedObjects.space.push({ obj: ast, baseY: -0.32, speed: 1.05, amp: 0.06, rotX: 0.5, rotY: -0.4 });
+
+        // Distant glowing star/sun
+        const sun = new THREE.Mesh(
+          new THREE.SphereGeometry(0.68, 32, 32),
+          new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
+        );
+        sun.position.set(2.15, 1.15, -5.8);
+        g.add(sun);
+
+        // Asteroid belt ring of geometric shards
+        for (let i = 0; i < 24; i++) {
+          const angle = (i / 24) * Math.PI * 2;
+          const r = 1.65 + (Math.random() - 0.5) * 0.45;
+          const shard = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.035 + Math.random() * 0.05, 0),
+            new THREE.MeshStandardMaterial({
+              color: i % 3 === 0 ? 0xa5b4fc : 0x64748b,
+              roughness: 0.75,
+              metalness: 0.25,
+            })
+          );
+          const by = (Math.random() - 0.5) * 0.85;
+          shard.position.set(Math.cos(angle) * r, by, -1.55 + Math.sin(angle) * 1.45);
+          g.add(shard);
+          animatedObjects.space.push({ obj: shard, baseY: by, speed: 0.7 + Math.random() * 0.6, amp: 0.03, rotX: Math.random() * 0.7, rotY: Math.random() * 0.7 });
+        }
+      }
+
+      // ============================================================
+      // SCENE 3: SCULPTURE GALLERY
+      // ============================================================
+      function buildGalleryScene() {
+        const g = sceneGroups.gallery;
+
+        g.add(new THREE.AmbientLight(0xdbeafe, 0.55));
+        const topSpot = new THREE.PointLight(0xffffff, 2.0, 14);
+        topSpot.position.set(0, 1.8, 0.2);
+        g.add(topSpot);
+
+        const accentL = new THREE.PointLight(0xf472b6, 1.4, 10);
+        accentL.position.set(-1.6, 0.2, -1.6);
+        g.add(accentL);
+
+        const accentR = new THREE.PointLight(0x2dd4bf, 1.4, 10);
+        accentR.position.set(1.6, 0.1, -1.8);
+        g.add(accentR);
+
+        // Sleek gallery floor
+        const floor = new THREE.Mesh(
+          new THREE.PlaneGeometry(14, 14),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.28, metalness: 0.5 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(0, -1.0, -3.5);
+        g.add(floor);
+
+        // Floor subtle grid
+        const floorGrid = new THREE.GridHelper(12, 24, 0x334155, 0x1e293b);
+        floorGrid.position.set(0, -0.99, -3.5);
+        g.add(floorGrid);
+
+        // Back monolith arch frame
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.4 });
+        const pillarPositions = [-1.45, 1.45];
+        pillarPositions.forEach((px) => {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.8, 0.18), frameMat);
+          p.position.set(px, 0.2, -3.2);
+          g.add(p);
+        });
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.08, 0.18, 0.18), frameMat);
+        lintel.position.set(0, 1.5, -3.2);
+        g.add(lintel);
+
+        // Three pedestals at distinct depths
+        const pedestals = [
+          { x: -0.95, z: -1.1, h: 0.65, c: 0xf472b6, shape: 'sphere' },
+          { x: 0.0, z: -2.05, h: 0.85, c: 0xfbbf24, shape: 'torus' },
+          { x: 0.98, z: -1.4, h: 0.72, c: 0x2dd4bf, shape: 'prism' },
+        ];
+
+        pedestals.forEach((p, idx) => {
+          const base = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.28, p.h, 32),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.3 })
+          );
+          base.position.set(p.x, -1.0 + p.h / 2, p.z);
+          g.add(base);
+
+          let sc;
+          const mat = new THREE.MeshStandardMaterial({ color: p.c, metalness: 0.65, roughness: 0.16 });
+          if (p.shape === 'sphere') {
+            sc = new THREE.Mesh(new THREE.SphereGeometry(0.22, 40, 40), mat);
+          } else if (p.shape === 'torus') {
+            sc = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 24, 48), mat);
+          } else {
+            sc = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.42, 4), mat);
+          }
+          const by = -1.0 + p.h + 0.32;
+          sc.position.set(p.x, by, p.z);
+          g.add(sc);
+          animatedObjects.gallery.push({ obj: sc, baseY: by, speed: 0.75 + idx * 0.15, amp: 0.055, rotX: p.shape === 'torus' ? 0.35 : 0.12, rotY: 0.5 });
+        });
+
+        // Floating glass ring hovering in front of screen plane (Z > 0)
+        const frontHalo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.22, 0.025, 16, 48),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.9, roughness: 0.08 })
+        );
+        frontHalo.position.set(0.32, 0.38, 0.6);
+        g.add(frontHalo);
+        animatedObjects.gallery.push({ obj: frontHalo, baseY: 0.38, speed: 0.9, amp: 0.04, rotX: 0.45, rotY: 0.35 });
+
+        // Small hovering pearl left pop-out
+        const frontPearl = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 32, 32),
+          new THREE.MeshStandardMaterial({ color: 0xe0f2fe, metalness: 0.75, roughness: 0.12 })
+        );
+        frontPearl.position.set(-0.55, 0.25, 0.48);
+        g.add(frontPearl);
+        animatedObjects.gallery.push({ obj: frontPearl, baseY: 0.25, speed: 1.15, amp: 0.045, rotX: 0, rotY: 0 });
+      }
+
+      function applyActiveScene() {
+        Object.keys(sceneGroups).forEach((key) => {
+          sceneGroups[key].visible = key === state.scene;
+        });
+
+        if (state.scene === 'room') {
+          scene.background.setHex(0x06090f);
+          scene.fog.color.setHex(0x06090f);
+          scene.fog.density = 0.085;
+        } else if (state.scene === 'space') {
+          scene.background.setHex(0x02040a);
+          scene.fog.color.setHex(0x02040a);
+          scene.fog.density = 0.045;
+        } else {
+          scene.background.setHex(0x0b101b);
+          scene.fog.color.setHex(0x0b101b);
+          scene.fog.density = 0.075;
+        }
+
+        document.querySelectorAll('.scene-btn').forEach((btn) => {
+          const active = btn.dataset.scene === state.scene;
+          btn.className = 'scene-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer ' +
+            (active
+              ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+              : 'bg-slate-800/50 border-slate-700/60 text-slate-300 hover:bg-slate-700/60');
+        });
+      }
+
+      // ============================================================
+      // OFF-AXIS PROJECTION UPDATE
+      // ============================================================
+      function updateCameraFrustum() {
+        const ex = state.eyeX * (worldWidth * 0.52) * state.strength;
+        const ey = state.eyeY * (worldHeight * 0.52) * state.strength;
+        const ez = Math.max(1.2, Math.min(6.5, state.eyeZ));
+
+        camera.position.set(ex, ey, ez);
+        camera.rotation.set(0, 0, 0);
+
+        const s = nearPlane / ez;
+        const left = (-worldWidth / 2 - ex) * s;
+        const right = (worldWidth / 2 - ex) * s;
+        const bottom = (-worldHeight / 2 - ey) * s;
+        const top = (worldHeight / 2 - ey) * s;
+
+        camera.projectionMatrix.makePerspective(left, right, top, bottom, nearPlane, farPlane);
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      }
+
+      // ============================================================
+      // TRACKING INPUTS: POINTER, GYRO, AUTO-ORBIT, WEBCAM
+      // ============================================================
+      function handlePointerMove(clientX, clientY) {
+        if (state.mode !== 'pointer') return;
+        const w = Math.max(window.innerWidth, 1);
+        const h = Math.max(window.innerHeight, 1);
+        state.rawX = (clientX / w) * 2 - 1;
+        state.rawY = -((clientY / h) * 2 - 1);
+      }
+
+      window.addEventListener('pointermove', (e) => handlePointerMove(e.clientX, e.clientY), { passive: true });
+      window.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches.length > 0) {
+          handlePointerMove(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      // DeviceOrientation (mobile tilt bonus when in pointer mode)
+      window.addEventListener('deviceorientation', (e) => {
+        if (state.mode !== 'pointer' || e.gamma === null || e.beta === null) return;
+        // Subtle tilt contribution only when device moves noticeably
+        if (Math.abs(e.gamma) > 1.5 || Math.abs(e.beta - 45) > 2) {
+          state.rawX = Math.max(-1, Math.min(1, e.gamma / 32));
+          state.rawY = Math.max(-1, Math.min(1, -(e.beta - 45) / 32));
+        }
+      }, { passive: true });
+
+      // Webcam & Head/Eye Tracking
+      let mediaStream = null;
+      let faceLandmarker = null;
+      let lastVideoTime = -1;
+
+      // Fallback lightweight optical centroid tracker canvas
+      const motionCanvas = document.createElement('canvas');
+      motionCanvas.width = 96;
+      motionCanvas.height = 72;
+      const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+      let prevFrameData = null;
+      let motionX = 0;
+      let motionY = 0;
+
+      function updateModeUI() {
+        const badgeText = {
+          pointer: 'Pointer',
+          camera: state.trackerEngine === 'mediapipe' ? 'Head / Eyes' : state.trackerEngine === 'motion' ? 'Cam Motion' : 'Camera',
+          auto: 'Orbit Demo',
+        };
+        modeBadge.textContent = badgeText[state.mode] || 'Pointer';
+
+        statusDot.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (
+          state.mode === 'camera' && state.faceDetected
+            ? 'bg-emerald-400 pulse-dot'
+            : state.mode === 'camera'
+              ? 'bg-amber-400 pulse-dot'
+              : state.mode === 'auto'
+                ? 'bg-violet-400 pulse-dot'
+                : 'bg-sky-400'
+        );
+
+        btnCameraLabel.textContent = state.cameraActive ? 'Stop Camera' : 'Head Tracking';
+        btnCamera.classList.toggle('ring-1', state.cameraActive);
+        btnCamera.classList.toggle('ring-emerald-400/60', state.cameraActive);
+
+        pipWrap.classList.toggle('hidden-pip', !state.cameraActive);
+
+        document.querySelectorAll('.mode-btn').forEach((btn) => {
+          const active = btn.dataset.mode === state.mode;
+          btn.className = 'mode-btn rounded-lg py-1.5 px-2 text-xs font-medium border transition-all cursor-pointer ' +
+            (active
+              ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+              : 'bg-slate-800/50 border-slate-700/60 text-slate-300 hover:bg-slate-700/60');
+        });
+
+        if (state.mode === 'pointer') {
+          readoutEngine.textContent = 'Move mouse / touch';
+        } else if (state.mode === 'auto') {
+          readoutEngine.textContent = 'Auto orbit preview';
+        } else if (state.trackerEngine === 'mediapipe') {
+          readoutEngine.textContent = state.faceDetected ? 'FaceLandmarker active' : 'Look at camera';
+        } else if (state.trackerEngine === 'motion') {
+          readoutEngine.textContent = 'Camera fallback tracker';
+        } else {
+          readoutEngine.textContent = 'Starting camera...';
+        }
+      }
+
+      async function loadMediaPipeLandmarker() {
+        if (faceLandmarker) return faceLandmarker;
+        try {
+          const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+          const filesetResolver = await vision.FilesetResolver.forVisionTasks(
+            'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+          );
+          faceLandmarker = await vision.FaceLandmarker.createFromOptions(filesetResolver, {
+            baseOptions: {
+              modelAssetPath:
+                'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+              delegate: 'GPU',
+            },
+            runningMode: 'VIDEO',
+            numFaces: 1,
+            minFaceDetectionConfidence: 0.5,
+            minFacePresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          });
+          return faceLandmarker;
+        } catch (err) {
+          console.warn('MediaPipe FaceLandmarker unavailable, falling back to motion tracker:', err);
+          return null;
+        }
+      }
+
+      async function startCameraTracking() {
+        if (state.cameraActive || state.cameraLoading) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showCamHelp(
+            'Camera unavailable here',
+            'This preview window disables camera access. Save and open the HTML file directly in Chrome, Edge, or Safari to enable live head and eye tracking.'
+          );
+          state.mode = 'pointer';
+          updateModeUI();
+          return;
+        }
+
+        state.cameraLoading = true;
+        showToast('Requesting camera access...');
+
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+          webcamVideo.srcObject = mediaStream;
+          await webcamVideo.play();
+
+          state.cameraActive = true;
+          state.mode = 'camera';
+          pipLabel.textContent = 'Loading AI…';
+          updateModeUI();
+
+          const lm = await loadMediaPipeLandmarker();
+          if (lm) {
+            state.trackerEngine = 'mediapipe';
+            pipLabel.textContent = 'Eye + Head';
+            showToast('Head & eye tracking active — press R to calibrate');
+          } else {
+            state.trackerEngine = 'motion';
+            pipLabel.textContent = 'Motion Fallback';
+            showToast('Using lightweight camera tracker (ML model unavailable)');
+          }
+          updateModeUI();
+        } catch (err) {
+          console.warn('Camera permission denied or failed:', err);
+          const name = err && err.name ? err.name : '';
+          let title = 'Camera access blocked';
+          let body = 'This preview window blocks webcam access for privacy. Save the HTML file and open it directly in your browser (Chrome, Edge, or Safari) to use live head and eye tracking.';
+          if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+            title = 'No camera detected';
+            body = 'No webcam was found on this device. You can still enjoy the 3D parallax effect with mouse, touch, phone tilt, or Orbit Demo.';
+          } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+            title = 'Camera is busy';
+            body = 'Another app or tab is currently using your camera. Close it and try again, or switch to Orbit Demo / Pointer mode.';
+          } else if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+            title = 'Camera permission blocked';
+            body = 'Camera access was denied or restricted by this preview window. Download and open parallax-window.html directly in your browser so it can ask for camera permission.';
+          }
+          showCamHelp(title, body);
+          state.cameraActive = false;
+          state.mode = 'pointer';
+          updateModeUI();
+        } finally {
+          state.cameraLoading = false;
+        }
+      }
+
+      function stopCameraTracking(switchToMode) {
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+        webcamVideo.srcObject = null;
+        state.cameraActive = false;
+        state.faceDetected = false;
+        state.trackerEngine = 'none';
+        prevFrameData = null;
+        pipCtx.clearRect(0, 0, pipOverlay.width, pipOverlay.height);
+        if (switchToMode) state.mode = switchToMode;
+        updateModeUI();
+      }
+
+      function processCameraFrame(nowMs) {
+        if (!state.cameraActive || !webcamVideo.videoWidth || webcamVideo.readyState < 2) return;
+
+        // Match overlay canvas resolution
+        const ow = pipWrap.clientWidth || 176;
+        const oh = pipWrap.clientHeight || 132;
+        if (pipOverlay.width !== ow || pipOverlay.height !== oh) {
+          pipOverlay.width = ow;
+          pipOverlay.height = oh;
+        }
+        pipCtx.clearRect(0, 0, ow, oh);
+
+        if (state.trackerEngine === 'mediapipe' && faceLandmarker) {
+          if (webcamVideo.currentTime === lastVideoTime) return;
+          lastVideoTime = webcamVideo.currentTime;
+
+          try {
+            const results = faceLandmarker.detectForVideo(webcamVideo, nowMs);
+            if (results && results.faceLandmarks && results.faceLandmarks.length > 0) {
+              const pts = results.faceLandmarks[0];
+              // Eye outer/inner midpoints: left eye (33, 133), right eye (362, 263), nose tip (1)
+              const leX = (pts[33].x + pts[133].x) * 0.5;
+              const leY = (pts[33].y + pts[133].y) * 0.5;
+              const reX = (pts[362].x + pts[263].x) * 0.5;
+              const reY = (pts[362].y + pts[263].y) * 0.5;
+
+              const midX = (leX + reX) * 0.5;
+              const midY = (leY + reY) * 0.5;
+
+              // Inter-ocular distance for Z-depth estimation
+              const eyeDist = Math.hypot(reX - leX, reY - leY);
+
+              // Mirror X because webcam is mirrored visually
+              const normX = (0.5 - midX) * 2.4;
+              const normY = (0.5 - midY) * 2.4;
+              // Neutral eyeDist around 0.14 -> closer means larger eyeDist
+              const normZ = (eyeDist - 0.14) * 14.0;
+
+              state.rawX = Math.max(-1.4, Math.min(1.4, normX));
+              state.rawY = Math.max(-1.4, Math.min(1.4, normY));
+              state.rawZ = Math.max(-1.2, Math.min(1.2, normZ));
+
+              state.faceDetected = true;
+              state.lastFaceSeen = nowMs;
+
+              // Draw crisp mirrored reticle dots for eyes and midpoint
+              pipCtx.fillStyle = '#34d399';
+              const drawDot = (nx, ny, r, color) => {
+                pipCtx.beginPath();
+                pipCtx.arc((1 - nx) * ow, ny * oh, r, 0, Math.PI * 2);
+                pipCtx.fillStyle = color;
+                pipCtx.fill();
+              };
+              drawDot(leX, leY, 3, '#38bdf8');
+              drawDot(reX, reY, 3, '#38bdf8');
+              drawDot(midX, midY, 4, '#34d399');
+
+              // Crosshair ring on eye midpoint
+              pipCtx.strokeStyle = 'rgba(52, 211, 153, 0.75)';
+              pipCtx.lineWidth = 1.25;
+              pipCtx.beginPath();
+              pipCtx.arc((1 - midX) * ow, midY * oh, 11, 0, Math.PI * 2);
+              pipCtx.stroke();
+
+              pipConf.textContent = 'LOCK';
+              pipConf.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300';
+            } else {
+              if (nowMs - state.lastFaceSeen > 600) {
+                state.faceDetected = false;
+                pipConf.textContent = 'SEARCH';
+                pipConf.className = 'text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-950/80 text-amber-300';
+              }
+            }
+          } catch (e) {
+            // Silently ignore single-frame errors
+          }
+          return;
+        }
+
+        // Lightweight fallback: skin/motion centroid tracking (no ML model required)
+        if (state.trackerEngine === 'motion') {
+          motionCtx.drawImage(webcamVideo, 0, 0, motionCanvas.width, motionCanvas.height);
+          const frame = motionCtx.getImageData(0, 0, motionCanvas.width, motionCanvas.height).data;
+          let sumX = 0, sumY = 0, sumW = 0;
+
+          if (prevFrameData) {
+            const mw = motionCanvas.width;
+            const mh = motionCanvas.height;
+            for (let y = 0; y < mh; y += 2) {
+              for (let x = 0; x < mw; x += 2) {
+                const idx = (y * mw + x) * 4;
+                const dr = Math.abs(frame[idx] - prevFrameData[idx]);
+                const dg = Math.abs(frame[idx + 1] - prevFrameData[idx + 1]);
+                const db = Math.abs(frame[idx + 2] - prevFrameData[idx + 2]);
+                const diff = dr + dg + db;
+                if (diff > 52) {
+                  sumX += (1 - x / mw) * 2 - 1;
+                  sumY += -((y / mh) * 2 - 1);
+                  sumW += 1;
+                }
+              }
+            }
+          }
+          prevFrameData = new Uint8ClampedArray(frame);
+
+          if (sumW > 18) {
+            const tx = sumX / sumW;
+            const ty = sumY / sumW;
+            motionX += (tx - motionX) * 0.25;
+            motionY += (ty - motionY) * 0.25;
+            state.rawX = Math.max(-1, Math.min(1, motionX * 1.4));
+            state.rawY = Math.max(-1, Math.min(1, motionY * 1.4));
+            state.faceDetected = true;
+            state.lastFaceSeen = nowMs;
+
+            const px = ((motionX + 1) * 0.5) * ow;
+            const py = ((1 - motionY) * 0.5) * oh;
+            pipCtx.strokeStyle = '#fbbf24';
+            pipCtx.lineWidth = 1.5;
+            pipCtx.beginPath();
+            pipCtx.arc(px, py, 10, 0, Math.PI * 2);
+            pipCtx.stroke();
+            pipConf.textContent = 'MOV';
+          } else if (nowMs - state.lastFaceSeen > 800) {
+            state.faceDetected = false;
+            pipConf.textContent = 'IDLE';
+          }
+        }
+      }
+
+      // ============================================================
+      // UI EVENTS
+      // ============================================================
+      btnCamera.addEventListener('click', () => {
+        if (state.cameraActive) {
+          stopCameraTracking('pointer');
+          showToast('Camera stopped — switched to Pointer mode');
+        } else {
+          startCameraTracking();
+        }
+      });
+
+      btnCalibrate.addEventListener('click', () => {
+        state.calX = state.rawX;
+        state.calY = state.rawY;
+        state.calZ = state.rawZ;
+        showToast('Center position calibrated');
+      });
+
+      function setControlsOpen(open) {
+        state.controlsOpen = open;
+        btnControls.setAttribute('aria-expanded', String(open));
+        controlsPanel.classList.toggle('opacity-0', !open);
+        controlsPanel.classList.toggle('pointer-events-none', !open);
+        controlsPanel.classList.toggle('-translate-y-2', !open);
+      }
+
+      btnControls.addEventListener('click', () => {
+        setControlsOpen(!state.controlsOpen);
+      });
+
+      document.querySelectorAll('.scene-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.scene = btn.dataset.scene;
+          applyActiveScene();
+        });
+      });
+
+      document.querySelectorAll('.mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.mode;
+          if (target === 'camera') {
+            if (!state.cameraActive) startCameraTracking();
+            else {
+              state.mode = 'camera';
+              updateModeUI();
+            }
+          } else {
+            if (state.cameraActive) stopCameraTracking(target);
+            else {
+              state.mode = target;
+              updateModeUI();
+            }
+          }
+        });
+      });
+
+      sliderStrength.addEventListener('input', (e) => {
+        state.strength = parseFloat(e.target.value);
+        valStrength.textContent = state.strength.toFixed(2) + 'x';
+      });
+
+      sliderSmooth.addEventListener('input', (e) => {
+        state.smoothing = parseFloat(e.target.value);
+        valSmooth.textContent = state.smoothing.toFixed(2);
+      });
+
+      toggleZDepth.addEventListener('change', (e) => {
+        state.zDepthEnabled = e.target.checked;
+      });
+
+      toggleMirrorX.addEventListener('change', (e) => {
+        state.mirrorX = e.target.checked;
+      });
+
+      toggleInvertY.addEventListener('change', (e) => {
+        state.invertY = e.target.checked;
+      });
+
+      toggleFrame.addEventListener('change', (e) => {
+        state.showFrame = e.target.checked;
+        screenFrame.style.opacity = state.showFrame ? '1' : '0';
+      });
+
+      btnReset.addEventListener('click', () => {
+        state.strength = DEFAULTS.strength;
+        state.smoothing = DEFAULTS.smoothing;
+        state.zDepthEnabled = DEFAULTS.zDepthEnabled;
+        state.mirrorX = DEFAULTS.mirrorX;
+        state.invertY = DEFAULTS.invertY;
+        state.showFrame = DEFAULTS.showFrame;
+        state.calX = 0;
+        state.calY = 0;
+        state.calZ = 0;
+
+        sliderStrength.value = state.strength;
+        valStrength.textContent = state.strength.toFixed(2) + 'x';
+        sliderSmooth.value = state.smoothing;
+        valSmooth.textContent = state.smoothing.toFixed(2);
+        toggleZDepth.checked = state.zDepthEnabled;
+        toggleMirrorX.checked = state.mirrorX;
+        toggleInvertY.checked = state.invertY;
+        toggleFrame.checked = state.showFrame;
+        screenFrame.style.opacity = '1';
+        showToast('Settings reset to defaults');
+      });
+
+      btnControlsDownload.addEventListener('click', downloadSelfHtml);
+      btnDownloadHtml.addEventListener('click', () => {
+        downloadSelfHtml();
+        hideCamHelp();
+      });
+      btnCamHelpClose.addEventListener('click', hideCamHelp);
+      btnKeepPointer.addEventListener('click', () => {
+        state.mode = 'pointer';
+        updateModeUI();
+        hideCamHelp();
+      });
+      btnUseOrbit.addEventListener('click', () => {
+        state.mode = 'auto';
+        updateModeUI();
+        hideCamHelp();
+        showToast('Orbit Demo enabled');
+      });
+      camHelpModal.addEventListener('click', (e) => {
+        if (e.target === camHelpModal) hideCamHelp();
+      });
+
+      // Keyboard shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        const k = e.key.toLowerCase();
+        if (k === 'c') btnCamera.click();
+        else if (k === 'r') btnCalibrate.click();
+        else if (k === 'h') {
+          state.hudHidden = !state.hudHidden;
+          document.body.classList.toggle('hud-hidden', state.hudHidden);
+        } else if (k === '1') { state.scene = 'room'; applyActiveScene(); }
+        else if (k === '2') { state.scene = 'space'; applyActiveScene(); }
+        else if (k === '3') { state.scene = 'gallery'; applyActiveScene(); }
+      });
+
+      window.addEventListener('resize', updateWorldDimensions);
+
+      // ============================================================
+      // MAIN ANIMATION LOOP
+      // ============================================================
+      let rafId = null;
+      let lastTime = performance.now();
+      let lastUiUpdate = 0;
+
+      function animate(now) {
+        rafId = requestAnimationFrame(animate);
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const t = now * 0.001;
+
+        if (state.mode === 'camera') {
+          processCameraFrame(now);
+        } else if (state.mode === 'auto') {
+          state.autoPhase += dt * 0.9;
+          state.rawX = Math.sin(state.autoPhase) * 0.85;
+          state.rawY = Math.sin(state.autoPhase * 0.7 + 0.5) * 0.52;
+          state.rawZ = Math.sin(state.autoPhase * 0.45) * 0.45;
+        }
+
+        // Compute calibrated target eye offset
+        let targetX = state.rawX - state.calX;
+        let targetY = state.rawY - state.calY;
+        let targetZ = state.baseEyeZ;
+
+        if (state.mirrorX) targetX = -targetX;
+        if (state.invertY) targetY = -targetY;
+
+        if (state.zDepthEnabled && (state.mode === 'camera' || state.mode === 'auto')) {
+          targetZ = state.baseEyeZ - (state.rawZ - state.calZ) * 0.95;
+        }
+
+        // Clamp eye offset so frustum stays comfortable
+        targetX = Math.max(-1.45, Math.min(1.45, targetX));
+        targetY = Math.max(-1.35, Math.min(1.35, targetY));
+        targetZ = Math.max(1.5, Math.min(5.5, targetZ));
+
+        // Exponential smoothing
+        const k = state.smoothing;
+        state.eyeX += (targetX - state.eyeX) * k;
+        state.eyeY += (targetY - state.eyeY) * k;
+        state.eyeZ += (targetZ - state.eyeZ) * k;
+
+        updateCameraFrustum();
+
+        // Animate objects inside active scene
+        const list = animatedObjects[state.scene] || [];
+        for (let i = 0; i < list.length; i++) {
+          const item = list[i];
+          item.obj.position.y = item.baseY + Math.sin(t * item.speed + i * 1.1) * item.amp;
+          if (item.rotX) item.obj.rotation.x += item.rotX * dt;
+          if (item.rotY) item.obj.rotation.y += item.rotY * dt;
+        }
+
+        renderer.render(scene, camera);
+
+        // Throttled numeric HUD update (~15 Hz)
+        if (now - lastUiUpdate > 65) {
+          lastUiUpdate = now;
+          readoutX.textContent = (state.eyeX >= 0 ? '+' : '') + state.eyeX.toFixed(2);
+          readoutY.textContent = (state.eyeY >= 0 ? '+' : '') + state.eyeY.toFixed(2);
+          readoutZ.textContent = state.eyeZ.toFixed(2);
+          if (state.mode === 'camera') {
+            statusDot.className = 'w-2.5 h-2.5 rounded-full shrink-0 pulse-dot ' +
+              (state.faceDetected ? 'bg-emerald-400' : 'bg-amber-400');
+            readoutEngine.textContent = state.trackerEngine === 'mediapipe'
+              ? (state.faceDetected ? 'FaceLandmarker active' : 'Look at camera')
+              : 'Camera motion tracker';
+          }
+        }
+      }
+
+      // Initialize & start
+      window.addEventListener('load', () => {
+        initThree();
+        updateModeUI();
+        if (rafId) cancelAnimationFrame(rafId);
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(animate);
+      });
+    })();
+  </script>
+
+</body></html>
