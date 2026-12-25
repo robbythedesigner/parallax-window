@@ -1,12 +1,10 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Depth Dodger — 3D Head-Tracking Game</title>
+  <title>Star Catcher — 3D Head-Tracking Game</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
@@ -21,68 +19,40 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #050811;
+      background: #070b18;
       color: #f8fafc;
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       user-select: none;
     }
 
-    #game-container {
+    #game-canvas {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
+      display: block;
       z-index: 1;
       touch-action: none;
     }
 
-    #game-container canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-
-    /* Damage flash overlay */
-    #hit-flash {
-      position: fixed;
-      inset: 0;
-      z-index: 12;
-      pointer-events: none;
-      background: radial-gradient(circle, rgba(244, 63, 94, 0) 35%, rgba(244, 63, 94, 0.55) 100%);
-      opacity: 0;
-      transition: opacity 0.12s ease;
-    }
-
-    /* Collect pulse overlay */
-    #collect-flash {
-      position: fixed;
-      inset: 0;
-      z-index: 11;
-      pointer-events: none;
-      box-shadow: inset 0 0 60px rgba(56, 189, 248, 0.35);
-      opacity: 0;
-      transition: opacity 0.15s ease;
-    }
-
     .glass {
-      background: rgba(9, 14, 26, 0.72);
+      background: rgba(11, 17, 34, 0.72);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(148, 163, 184, 0.2);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
     }
 
-    /* Mirrored PiP webcam */
     #pip-wrap {
       position: fixed;
-      bottom: 14px;
-      right: 14px;
-      width: 148px;
+      bottom: 12px;
+      right: 12px;
+      width: 140px;
       aspect-ratio: 4 / 3;
       z-index: 25;
       border-radius: 12px;
       overflow: hidden;
-      transition: opacity 0.25s ease, transform 0.25s ease;
+      transition: opacity 0.22s ease, transform 0.22s ease;
     }
     #pip-wrap.hidden-pip {
       opacity: 0;
@@ -107,7 +77,7 @@
 
     #toast {
       position: fixed;
-      top: 68px;
+      top: 66px;
       left: 50%;
       transform: translateX(-50%) translateY(-8px);
       z-index: 45;
@@ -130,47 +100,39 @@
 
     @media (max-width: 640px) {
       #pip-wrap {
-        width: 112px;
-        bottom: 12px;
-        right: 12px;
+        width: 108px;
       }
     }
   </style>
 </head>
 <body>
-  <!-- 3D Viewport -->
-  <div id="game-container" aria-label="Depth Dodger 3D game viewport"></div>
+  <canvas id="game-canvas" aria-label="Star Catcher 3D parallax collecting game"></canvas>
 
-  <!-- Screen Feedback Overlays -->
-  <div id="hit-flash"></div>
-  <div id="collect-flash"></div>
-
-  <!-- In-Game Top HUD -->
-  <header class="fixed top-2.5 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-30 flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-none">
-    <!-- Left: Score & Combo -->
-    <div class="glass pointer-events-auto rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex items-center gap-2 sm:gap-3 shrink-0">
+  <!-- Compact Top HUD (fits cleanly on 360px phones) -->
+  <header class="fixed top-2.5 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-30 flex items-center justify-between gap-1.5 pointer-events-none">
+    <!-- Score & Combo -->
+    <div class="glass pointer-events-auto rounded-2xl px-2.5 sm:px-3.5 py-1.5 flex items-center gap-2 sm:gap-3 shrink-0">
       <div>
-        <div class="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-slate-400 leading-none">Score</div>
+        <div class="text-[9px] font-semibold uppercase tracking-wider text-slate-400 leading-none">Score</div>
         <div id="hud-score" class="text-base sm:text-xl font-extrabold tabular-nums text-white leading-tight">0</div>
       </div>
       <div class="hidden sm:block h-6 w-px bg-slate-700/70"></div>
       <div class="hidden sm:block">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 leading-none">Best</div>
-        <div id="hud-best" class="text-sm font-bold tabular-nums text-sky-300 leading-tight">0</div>
+        <div class="text-[9px] font-semibold uppercase tracking-wider text-slate-400 leading-none">Best</div>
+        <div id="hud-best" class="text-sm font-bold tabular-nums text-amber-300 leading-tight">0</div>
       </div>
-      <div id="hud-combo-pill" class="px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-500/20 border border-amber-400/40 text-amber-300">
+      <div id="hud-combo" class="px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-500/20 border border-amber-400/40 text-amber-300">
         x1
       </div>
     </div>
 
-    <!-- Center: Shields / Lives -->
-    <div id="hud-lives" class="glass rounded-full px-2 sm:px-3 py-1.5 flex items-center gap-1 sm:gap-1.5 shrink-0" aria-label="Shields remaining">
-      <span class="life-pip w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
-      <span class="life-pip w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
-      <span class="life-pip w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+    <!-- Timer / Mode -->
+    <div class="glass rounded-full px-3 py-1.5 flex items-center gap-1.5 shrink-0">
+      <svg class="w-3.5 h-3.5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+      <span id="hud-timer" class="text-xs sm:text-sm font-bold tabular-nums text-white">60</span>
     </div>
 
-    <!-- Right: Controls -->
+    <!-- Actions -->
     <div class="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
       <button id="btn-cam" type="button" title="Toggle Head Tracking (C)" class="glass hover:bg-slate-800/80 active:scale-95 transition rounded-full p-2 sm:px-3 sm:py-2 text-xs font-medium flex items-center gap-1.5 cursor-pointer">
         <span id="cam-dot" class="w-2.5 h-2.5 sm:w-2 sm:h-2 rounded-full bg-sky-400"></span>
@@ -179,8 +141,8 @@
       <button id="btn-cal" type="button" title="Recalibrate Center (R)" aria-label="Recalibrate" class="glass hover:bg-slate-800/80 active:scale-95 transition rounded-full p-2 text-slate-200 cursor-pointer">
         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>
       </button>
-      <button id="btn-mute" type="button" title="Toggle Sound (M)" aria-label="Mute or unmute sound" class="glass hover:bg-slate-800/80 active:scale-95 transition rounded-full p-2 text-slate-200 cursor-pointer">
-        <svg id="icon-sound-on" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+      <button id="btn-mute" type="button" title="Mute (M)" aria-label="Mute or unmute sound" class="glass hover:bg-slate-800/80 active:scale-95 transition rounded-full p-2 text-slate-200 cursor-pointer">
+        <svg id="icon-sound-on" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
         <svg id="icon-sound-off" class="w-3.5 h-3.5 hidden text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
       </button>
       <button id="btn-pause" type="button" title="Pause (Space)" aria-label="Pause" class="glass hover:bg-slate-800/80 active:scale-95 transition rounded-full p-2 text-slate-200 cursor-pointer">
@@ -193,32 +155,44 @@
   <!-- Toast -->
   <div id="toast" class="glass rounded-full px-4 py-1.5 text-xs font-medium text-slate-100 whitespace-nowrap max-w-[90vw] truncate"></div>
 
-  <!-- Start Screen Overlay -->
-  <div id="start-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm">
-    <div class="glass max-w-sm w-full rounded-3xl p-6 text-center space-y-5 border border-sky-400/25">
+  <!-- Start Overlay -->
+  <div id="start-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-[3px]">
+    <div class="glass max-w-sm w-full rounded-3xl p-6 text-center space-y-4 border border-sky-400/25">
       <div class="space-y-1.5">
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-[11px] font-semibold text-sky-300 tracking-wide uppercase">
-          Off-Axis 3D Parallax
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-[11px] font-semibold text-amber-300 tracking-wide uppercase">
+          3D Parallax Collector
         </div>
-        <h1 class="text-3xl font-extrabold tracking-tight text-white">Depth Dodger</h1>
+        <h1 class="text-3xl font-extrabold tracking-tight text-white">Star Catcher</h1>
         <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-          Lean your head—or glide your mouse/finger—to steer through neon tunnel gaps and grab glowing energy orbs flying out of the screen.
+          Move your head, mouse, or finger to steer your glowing catcher ring through a deep 3D starfield and collect floating gold coins and sparkling stars!
         </p>
       </div>
 
       <div class="grid grid-cols-2 gap-2 text-left">
-        <div class="rounded-xl bg-slate-900/65 border border-slate-700/60 p-2.5">
-          <div class="text-[11px] font-semibold text-rose-300">Dodge</div>
-          <div class="text-[11px] text-slate-400">Slip past red barrier walls</div>
+        <div class="rounded-xl bg-slate-900/70 border border-amber-400/25 p-2.5 flex items-center gap-2.5">
+          <div class="w-6 h-6 rounded-full bg-amber-400 border-2 border-amber-200 shrink-0 shadow-[0_0_10px_#fbbf24]"></div>
+          <div>
+            <div class="text-xs font-bold text-amber-300">Gold Coin</div>
+            <div class="text-[10px] text-slate-400">+10 × combo</div>
+          </div>
         </div>
-        <div class="rounded-xl bg-slate-900/65 border border-slate-700/60 p-2.5">
-          <div class="text-[11px] font-semibold text-amber-300">Collect</div>
-          <div class="text-[11px] text-slate-400">Catch gold rings for combos</div>
+        <div class="rounded-xl bg-slate-900/70 border border-sky-400/25 p-2.5 flex items-center gap-2.5">
+          <div class="text-lg leading-none text-cyan-300 shrink-0 drop-shadow-[0_0_8px_#22d3ee]">✦</div>
+          <div>
+            <div class="text-xs font-bold text-cyan-300">Bright Star</div>
+            <div class="text-[10px] text-slate-400">+25 & combo up</div>
+          </div>
         </div>
       </div>
 
-      <div class="space-y-2.5">
-        <button id="btn-start-play" type="button" class="w-full rounded-xl py-3 px-4 text-sm font-bold bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 shadow-[0_0_24px_rgba(56,189,248,0.45)] transition cursor-pointer">
+      <!-- Mode Toggle: 60s Arcade vs Endless Chill -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <button id="mode-timed" type="button" class="rounded-lg py-1.5 text-xs font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/40 cursor-pointer">60s Arcade</button>
+        <button id="mode-endless" type="button" class="rounded-lg py-1.5 text-xs font-semibold text-slate-400 hover:text-slate-200 border border-transparent cursor-pointer">Endless Chill</button>
+      </div>
+
+      <div class="space-y-2">
+        <button id="btn-start-play" type="button" class="w-full rounded-xl py-3 px-4 text-sm font-bold bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.4)] transition cursor-pointer">
           Play Now
         </button>
         <button id="btn-start-cam" type="button" class="w-full rounded-xl py-2.5 px-4 text-xs font-semibold bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600/60 text-sky-200 transition flex items-center justify-center gap-2 cursor-pointer">
@@ -227,45 +201,40 @@
         </button>
       </div>
 
-      <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+      <div class="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
         <span>Mouse, Touch, Tilt, or WASD</span>
-        <button id="btn-save-html-start" type="button" class="text-sky-400 hover:text-sky-300 font-medium cursor-pointer">Save HTML</button>
+        <button id="btn-save-start" type="button" class="text-sky-400 hover:text-sky-300 font-medium cursor-pointer">Save HTML</button>
       </div>
     </div>
   </div>
 
-  <!-- Game Over Overlay -->
-  <div id="gameover-overlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
-    <div class="glass max-w-xs w-full rounded-3xl p-6 text-center space-y-4 border border-rose-400/30">
-      <div class="text-xs font-bold uppercase tracking-widest text-rose-400">Shield Depleted</div>
-      <h2 class="text-2xl font-extrabold text-white">Game Over</h2>
-      <div class="grid grid-cols-2 gap-2.5 py-1">
+  <!-- Round Complete / Game Over Overlay -->
+  <div id="gameover-overlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass max-w-xs w-full rounded-3xl p-6 text-center space-y-4 border border-amber-400/35">
+      <div class="text-xs font-bold uppercase tracking-widest text-amber-300">Time's Up!</div>
+      <h2 class="text-2xl font-extrabold text-white">Nice Run</h2>
+      <div class="grid grid-cols-2 gap-2.5">
         <div class="rounded-xl bg-slate-900/70 border border-slate-700/60 p-3">
           <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Score</div>
           <div id="go-score" class="text-xl font-extrabold tabular-nums text-white mt-0.5">0</div>
         </div>
         <div class="rounded-xl bg-slate-900/70 border border-slate-700/60 p-3">
           <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Best</div>
-          <div id="go-best" class="text-xl font-extrabold tabular-nums text-sky-300 mt-0.5">0</div>
+          <div id="go-best" class="text-xl font-extrabold tabular-nums text-amber-300 mt-0.5">0</div>
         </div>
       </div>
-      <div id="go-stats" class="text-xs text-slate-400">Orbs collected: 0 • Max speed: 1.0x</div>
-      <button id="btn-restart" type="button" class="w-full rounded-xl py-3 px-4 text-sm font-bold bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.4)] transition cursor-pointer">
+      <div id="go-stats" class="text-xs text-slate-300">Coins: 0 • Stars: 0</div>
+      <button id="btn-restart" type="button" class="w-full rounded-xl py-3 px-4 text-sm font-bold bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.35)] transition cursor-pointer">
         Play Again
-      </button>
-      <button id="btn-go-save" type="button" class="text-[11px] text-slate-400 hover:text-sky-300 font-medium cursor-pointer">
-        Save HTML for GitHub Pages / mobile cam
       </button>
     </div>
   </div>
 
-  <!-- Bottom-Left Minimal Mode Pill -->
-  <div class="glass fixed bottom-3 left-3 z-20 rounded-full px-3 py-1.5 flex items-center gap-2.5 text-[11px] text-slate-300">
+  <!-- Bottom-Left Status Pill -->
+  <div class="glass fixed bottom-3 left-3 z-20 rounded-full px-3 py-1.5 flex items-center gap-2 text-[11px] text-slate-300">
     <span id="hud-mode" class="font-semibold text-sky-300">Pointer</span>
     <span class="text-slate-600">|</span>
-    <span id="hud-speed" class="font-mono text-slate-200">1.0x</span>
-    <span class="hidden sm:inline text-slate-600">|</span>
-    <span id="hud-level" class="hidden sm:inline text-slate-400">Wave 1</span>
+    <span id="hud-caught" class="tabular-nums text-amber-300 font-semibold">0 caught</span>
   </div>
 
   <!-- Bottom-Right Mirrored Webcam PiP -->
@@ -283,7 +252,46 @@
       'use strict';
 
       // ============================================================
-      // AUDIO SYNTH (Web Audio API — zero external sound files)
+      // CANVAS SETUP (Zero external 3D dependencies — runs anywhere!)
+      // ============================================================
+      const canvas = document.getElementById('game-canvas');
+      const ctx = canvas.getContext('2d');
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      let worldH = 2.0;
+      let worldW = 3.2;
+      const depth = 26;
+      const eyeZ = 3.2;
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(window.innerWidth, 1);
+        H = Math.max(window.innerHeight, 1);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        worldH = 2.0;
+        worldW = worldH * (W / H);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // True off-axis projection mapping screen plane Z=0 to exact viewport edges
+      function project(x, y, z, ex, ey) {
+        const dz = eyeZ - z;
+        if (dz <= 0.12) return null;
+        const s = eyeZ / dz;
+        const sx = (x - ex) * s + ex;
+        const sy = (y - ey) * s + ey;
+        return {
+          x: (sx / worldW + 0.5) * W,
+          y: (0.5 - sy / worldH) * H,
+          s,
+        };
+      }
+
+      // ============================================================
+      // AUDIO SYNTH (Web Audio API)
       // ============================================================
       let audioCtx = null;
       let muted = false;
@@ -294,49 +302,43 @@
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) audioCtx = new AC();
         }
-        if (audioCtx && audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => {});
-        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         return audioCtx;
       }
 
-      function playTone(freq, endFreq, dur, type, vol) {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const t = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type || 'sine';
-        osc.frequency.setValueAtTime(freq, t);
-        if (endFreq && endFreq !== freq) {
-          osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
-        }
-        gain.gain.setValueAtTime(vol || 0.08, t);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + dur);
+      function tone(f1, f2, dur, type, vol) {
+        const ac = ensureAudio();
+        if (!ac) return;
+        const t = ac.currentTime;
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(f1, t);
+        if (f2) o.frequency.exponentialRampToValueAtTime(Math.max(40, f2), t + dur);
+        g.gain.setValueAtTime(vol || 0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g);
+        g.connect(ac.destination);
+        o.start(t);
+        o.stop(t + dur);
       }
 
-      function sfxCollect(combo) {
-        const base = 440 + Math.min(combo, 8) * 55;
-        playTone(base, base * 1.45, 0.16, 'triangle', 0.1);
-        setTimeout(() => playTone(base * 1.5, base * 1.85, 0.12, 'sine', 0.06), 45);
+      function sfxCoin(combo) {
+        const b = 520 + Math.min(combo, 10) * 45;
+        tone(b, b * 1.25, 0.12, 'triangle', 0.09);
+        setTimeout(() => tone(b * 1.5, b * 1.65, 0.1, 'sine', 0.06), 45);
       }
 
-      function sfxDodge() {
-        playTone(180, 320, 0.08, 'sine', 0.035);
+      function sfxStar(combo) {
+        const b = 620 + Math.min(combo, 10) * 55;
+        tone(b, b * 1.4, 0.14, 'sine', 0.1);
+        setTimeout(() => tone(b * 1.5, b * 2.0, 0.16, 'triangle', 0.08), 50);
+        setTimeout(() => tone(b * 2.0, b * 2.4, 0.18, 'sine', 0.06), 95);
       }
 
-      function sfxHit() {
-        playTone(150, 42, 0.32, 'sawtooth', 0.14);
-        playTone(95, 36, 0.35, 'square', 0.08);
-      }
-
-      function sfxGameOver() {
-        playTone(260, 75, 0.5, 'sawtooth', 0.12);
-        setTimeout(() => playTone(165, 55, 0.55, 'triangle', 0.12), 180);
+      function sfxFinish() {
+        tone(523, 659, 0.22, 'triangle', 0.1);
+        setTimeout(() => tone(659, 784, 0.28, 'triangle', 0.1), 160);
       }
 
       // ============================================================
@@ -344,35 +346,28 @@
       // ============================================================
       let savedBest = 0;
       try {
-        savedBest = parseInt(localStorage.getItem('depth_dodger_best') || '0', 10) || 0;
+        savedBest = parseInt(localStorage.getItem('star_catcher_best') || '0', 10) || 0;
       } catch (e) {}
 
       const state = {
         phase: 'start', // 'start' | 'playing' | 'paused' | 'gameover'
-        mode: 'pointer', // 'pointer' | 'camera'
+        gameMode: 'timed', // 'timed' | 'endless'
+        inputMode: 'pointer', // 'pointer' | 'camera'
         score: 0,
         best: savedBest,
-        lives: 3,
         combo: 1,
         comboTimer: 0,
-        orbsCollected: 0,
-        wave: 1,
-        speed: 4.6,
-        maxSpeedMult: 1.0,
-        spawnTimer: 0,
-        invulnTimer: 0,
-        // Normalized input (-1..1)
+        timeLeft: 60,
+        coinsCaught: 0,
+        starsCaught: 0,
         rawX: 0,
         rawY: 0,
         calX: 0,
         calY: 0,
         autoCalibrated: false,
-        // Smoothed player & camera offset (-1..1)
         eyeX: 0,
         eyeY: 0,
-        // Keyboard velocity
         keys: { left: false, right: false, up: false, down: false },
-        // Webcam tracking
         cameraActive: false,
         cameraLoading: false,
         trackerEngine: 'none',
@@ -381,16 +376,12 @@
       };
 
       // DOM Refs
-      const container = document.getElementById('game-container');
-      const hitFlash = document.getElementById('hit-flash');
-      const collectFlash = document.getElementById('collect-flash');
       const hudScore = document.getElementById('hud-score');
       const hudBest = document.getElementById('hud-best');
-      const hudComboPill = document.getElementById('hud-combo-pill');
-      const hudLives = document.getElementById('hud-lives');
+      const hudCombo = document.getElementById('hud-combo');
+      const hudTimer = document.getElementById('hud-timer');
       const hudMode = document.getElementById('hud-mode');
-      const hudSpeed = document.getElementById('hud-speed');
-      const hudLevel = document.getElementById('hud-level');
+      const hudCaught = document.getElementById('hud-caught');
       const camDot = document.getElementById('cam-dot');
       const btnCam = document.getElementById('btn-cam');
       const btnCamLabel = document.getElementById('btn-cam-label');
@@ -409,8 +400,9 @@
       const btnStartPlay = document.getElementById('btn-start-play');
       const btnStartCam = document.getElementById('btn-start-cam');
       const btnRestart = document.getElementById('btn-restart');
-      const btnSaveStart = document.getElementById('btn-save-html-start');
-      const btnGoSave = document.getElementById('btn-go-save');
+      const btnSaveStart = document.getElementById('btn-save-start');
+      const btnModeTimed = document.getElementById('mode-timed');
+      const btnModeEndless = document.getElementById('mode-endless');
       const toastEl = document.getElementById('toast');
       const pipWrap = document.getElementById('pip-wrap');
       const webcamVideo = document.getElementById('webcam-video');
@@ -426,7 +418,7 @@
         toastEl.textContent = msg;
         toastEl.classList.add('show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.classList.remove('show'), dur || 2600);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), dur || 2500);
       }
 
       function saveSelfHtml() {
@@ -437,534 +429,169 @@
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = 'depth-dodger.html';
+          a.download = 'star-catcher.html';
           document.body.appendChild(a);
           a.click();
           a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
-          showToast('Saved depth-dodger.html — host on HTTPS for mobile cam');
+          showToast('Saved star-catcher.html');
         } catch (err) {
-          showToast('Use your browser Download button to save');
+          showToast('Use your browser Download button');
         }
       }
 
       // ============================================================
-      // ZERO-DEPENDENCY CANVAS 3D FALLBACK (Runs if Three.js CDN is blocked)
+      // ENTITIES: FLOATING COINS, STARS, PARTICLES, POPUPS, BG STARS
       // ============================================================
-      let useCanvasFallback = false;
-      let fbCanvas = null;
-      let fbCtx = null;
-      let fbStars = [];
-      let fbRingPhase = 0;
-
-      function initCanvasFallback() {
-        useCanvasFallback = true;
-        container.innerHTML = '';
-        fbCanvas = document.createElement('canvas');
-        fbCanvas.style.display = 'block';
-        fbCanvas.style.width = '100%';
-        fbCanvas.style.height = '100%';
-        container.appendChild(fbCanvas);
-        fbCtx = fbCanvas.getContext('2d');
-        fbStars = [];
-        for (let i = 0; i < 140; i++) {
-          fbStars.push({
-            x: (Math.random() - 0.5) * 6,
-            y: (Math.random() - 0.5) * 4,
-            z: -Math.random() * tunnelDepth,
-          });
-        }
-        resizeFallback();
-        showToast('Running built-in 3D engine');
+      const bgStars = [];
+      for (let i = 0; i < 130; i++) {
+        bgStars.push({
+          x: (Math.random() - 0.5) * 7.5,
+          y: (Math.random() - 0.5) * 4.5,
+          z: -Math.random() * depth,
+          size: 0.9 + Math.random() * 1.8,
+        });
       }
 
-      function resizeFallback() {
-        if (!fbCanvas) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = Math.max(window.innerWidth, 1);
-        const h = Math.max(window.innerHeight, 1);
-        fbCanvas.width = Math.round(w * dpr);
-        fbCanvas.height = Math.round(h * dpr);
-        fbCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        tunnelHeight = 2.0;
-        tunnelWidth = tunnelHeight * (w / h);
-      }
+      const items = []; // { type: 'coin'|'star', x, y, z, baseY, speed, phase, spin, collected }
+      const particles = [];
+      const popups = [];
 
-      function project3D(x, y, z, ex, ey, ez, w, h) {
-        const dz = ez - z;
-        if (dz <= 0.15) return null;
-        const scale = ez / dz;
-        const sx = (x - ex) * scale + ex;
-        const sy = (y - ey) * scale + ey;
-        return {
-          x: (sx / tunnelWidth + 0.5) * w,
-          y: (0.5 - sy / tunnelHeight) * h,
-          s: scale,
-        };
-      }
-
-      function drawFallbackScene(px, py, dt, now) {
-        const w = Math.max(window.innerWidth, 1);
-        const h = Math.max(window.innerHeight, 1);
-        const ex = px * 0.88;
-        const ey = py * 0.88;
-        const ez = baseEyeZ;
-        const { hw, hh } = getPlayBounds();
-
-        fbCtx.fillStyle = '#050811';
-        fbCtx.fillRect(0, 0, w, h);
-
-        // Background tunnel vignette
-        const grad = fbCtx.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.7);
-        grad.addColorStop(0, 'rgba(14, 165, 233, 0.12)');
-        grad.addColorStop(1, 'rgba(5, 8, 17, 0.96)');
-        fbCtx.fillStyle = grad;
-        fbCtx.fillRect(0, 0, w, h);
-
-        // Longitudinal rails
-        fbCtx.strokeStyle = 'rgba(14, 165, 233, 0.42)';
-        fbCtx.lineWidth = 1.2;
-        const rails = [
-          [-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh],
-          [0, -hh], [0, hh], [-hw, 0], [hw, 0],
-        ];
-        rails.forEach(([rx, ry]) => {
-          const p1 = project3D(rx, ry, 0.5, ex, ey, ez, w, h);
-          const p2 = project3D(rx, ry, -tunnelDepth, ex, ey, ez, w, h);
-          if (!p1 || !p2) return;
-          fbCtx.beginPath();
-          fbCtx.moveTo(p1.x, p1.y);
-          fbCtx.lineTo(p2.x, p2.y);
-          fbCtx.stroke();
-        });
-
-        // Depth rings
-        const ringCount = 12;
-        const scrollSpeed = state.phase === 'playing' ? state.speed : 2.2;
-        if (state.phase !== 'paused') {
-          fbRingPhase = (fbRingPhase + scrollSpeed * dt) % (tunnelDepth / ringCount);
-        }
-        for (let i = 0; i < ringCount; i++) {
-          const z = -(i * (tunnelDepth / ringCount)) + fbRingPhase;
-          const alpha = Math.max(0.08, Math.min(0.6, 1 - Math.abs(z) / tunnelDepth));
-          const c1 = project3D(-hw, -hh, z, ex, ey, ez, w, h);
-          const c2 = project3D(hw, -hh, z, ex, ey, ez, w, h);
-          const c3 = project3D(hw, hh, z, ex, ey, ez, w, h);
-          const c4 = project3D(-hw, hh, z, ex, ey, ez, w, h);
-          if (!c1 || !c2 || !c3 || !c4) continue;
-          fbCtx.strokeStyle = `rgba(56, 189, 248, ${alpha.toFixed(2)})`;
-          fbCtx.lineWidth = Math.max(0.8, alpha * 2.2);
-          fbCtx.beginPath();
-          fbCtx.moveTo(c1.x, c1.y);
-          fbCtx.lineTo(c2.x, c2.y);
-          fbCtx.lineTo(c3.x, c3.y);
-          fbCtx.lineTo(c4.x, c4.y);
-          fbCtx.closePath();
-          fbCtx.stroke();
-        }
-
-        // Stars
-        fbCtx.fillStyle = 'rgba(125, 211, 252, 0.72)';
-        fbStars.forEach((st) => {
-          if (state.phase !== 'paused') {
-            st.z += scrollSpeed * 1.15 * dt;
-            if (st.z > 1.0) st.z -= tunnelDepth;
-          }
-          const sp = project3D(st.x, st.y, st.z, ex, ey, ez, w, h);
-          if (!sp) return;
-          const r = Math.max(1, Math.min(3.2, sp.s * 1.4));
-          fbCtx.fillRect(sp.x, sp.y, r, r);
-        });
-
-        // Draw obstacles back-to-front
-        const sortedObs = obstacles.slice().sort((a, b) => a.z - b.z);
-        sortedObs.forEach((o) => {
-          const z = o.z;
-          const alpha = Math.max(0.15, Math.min(0.95, 1.1 - Math.abs(z) / tunnelDepth));
-          const gL = o.gapX - o.gapW / 2;
-          const gR = o.gapX + o.gapW / 2;
-          const gB = o.gapY - o.gapH / 2;
-          const gT = o.gapY + o.gapH / 2;
-
-          function drawRect3D(x1, y1, x2, y2) {
-            const p1 = project3D(x1, y1, z, ex, ey, ez, w, h);
-            const p2 = project3D(x2, y2, z, ex, ey, ez, w, h);
-            if (!p1 || !p2) return;
-            const rx = Math.min(p1.x, p2.x);
-            const ry = Math.min(p1.y, p2.y);
-            const rw = Math.abs(p2.x - p1.x);
-            const rh = Math.abs(p2.y - p1.y);
-            fbCtx.fillStyle = `rgba(244, 63, 94, ${(alpha * 0.82).toFixed(2)})`;
-            fbCtx.fillRect(rx, ry, rw, rh);
-            fbCtx.strokeStyle = `rgba(251, 113, 133, ${alpha.toFixed(2)})`;
-            fbCtx.lineWidth = 1.2;
-            fbCtx.strokeRect(rx, ry, rw, rh);
-          }
-
-          drawRect3D(-hw, gT, hw, hh);
-          drawRect3D(-hw, -hh, hw, gB);
-          drawRect3D(-hw, gB, gL, gT);
-          drawRect3D(gR, gB, hw, gT);
-
-          // Cyan cutout outline
-          const gp1 = project3D(gL, gB, z + 0.05, ex, ey, ez, w, h);
-          const gp2 = project3D(gR, gT, z + 0.05, ex, ey, ez, w, h);
-          if (gp1 && gp2) {
-            fbCtx.strokeStyle = `rgba(56, 189, 248, ${Math.min(1, alpha + 0.1).toFixed(2)})`;
-            fbCtx.lineWidth = 2.4;
-            fbCtx.strokeRect(
-              Math.min(gp1.x, gp2.x),
-              Math.min(gp1.y, gp2.y),
-              Math.abs(gp2.x - gp1.x),
-              Math.abs(gp2.y - gp1.y)
-            );
-          }
-        });
-
-        // Collectible gold rings
-        orbs.forEach((orb) => {
-          if (orb.collected) return;
-          const op = project3D(orb.x, orb.y, orb.z, ex, ey, ez, w, h);
-          if (!op) return;
-          const r = Math.max(4, Math.min(48, 0.12 * op.s * (h / tunnelHeight)));
-          fbCtx.strokeStyle = '#fbbf24';
-          fbCtx.lineWidth = Math.max(2, r * 0.25);
-          fbCtx.beginPath();
-          fbCtx.arc(op.x, op.y, r, 0, Math.PI * 2);
-          fbCtx.stroke();
-        });
-
-        // Player shield reticle
-        if (!(state.invulnTimer > 0 && Math.floor(now / 80) % 2 === 1)) {
-          const rp = project3D(px, py, -0.35, ex, ey, ez, w, h);
-          if (rp) {
-            const rr = Math.max(12, Math.min(34, 0.12 * rp.s * (h / tunnelHeight)));
-            fbCtx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
-            fbCtx.lineWidth = 2.2;
-            fbCtx.beginPath();
-            fbCtx.arc(rp.x, rp.y, rr, 0, Math.PI * 2);
-            fbCtx.stroke();
-            fbCtx.fillStyle = '#ffffff';
-            fbCtx.beginPath();
-            fbCtx.arc(rp.x, rp.y, 3, 0, Math.PI * 2);
-            fbCtx.fill();
-          }
-        }
-      }
-
-      // ============================================================
-      // THREE.JS — OFF-AXIS 3D TUNNEL
-      // ============================================================
-      let renderer, scene, camera;
-      let tunnelWidth = 3.2;
-      let tunnelHeight = 2.0;
-      const tunnelDepth = 18;
-      const nearPlane = 0.1;
-      const farPlane = 45;
-      const baseEyeZ = 2.85;
-
-      let tunnelGroup = null;
-      const movingRings = [];
-      let playerReticle = null;
-      let starPoints = null;
-      const obstacles = []; // { group, z, gapX, gapY, gapW, gapH, passed, hit }
-      const orbs = [];      // { mesh, z, x, y, collected }
-
-      // Track active play bounds inside tunnel (independent of extreme ultrawide aspect)
       function getPlayBounds() {
-        const pw = Math.min(tunnelWidth, 3.0);
-        const ph = tunnelHeight;
-        return { hw: pw / 2, hh: ph / 2, pw, ph };
+        const pw = Math.min(worldW * 0.86, 2.75);
+        const ph = worldH * 0.84;
+        return { hw: pw / 2, hh: ph / 2 };
       }
 
-      function initThree() {
-        if (typeof window.THREE === 'undefined') {
-          initCanvasFallback();
-          return;
-        }
-        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.2;
-        container.appendChild(renderer.domElement);
-
-        scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x050811);
-        scene.fog = new THREE.FogExp2(0x050811, 0.085);
-
-        camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, nearPlane, farPlane);
-        camera.rotation.set(0, 0, 0);
-
-        scene.add(new THREE.AmbientLight(0x94a3b8, 0.7));
-        const pLight = new THREE.PointLight(0x38bdf8, 2.2, 22);
-        pLight.position.set(0, 1.2, 1.5);
-        scene.add(pLight);
-
-        const rLight = new THREE.PointLight(0xf43f5e, 1.6, 22);
-        rLight.position.set(0, -1.0, -9);
-        scene.add(rLight);
-
-        // Star/speed streaks
-        const sCount = 240;
-        const sPos = new Float32Array(sCount * 3);
-        for (let i = 0; i < sCount; i++) {
-          sPos[i * 3] = (Math.random() - 0.5) * 6;
-          sPos[i * 3 + 1] = (Math.random() - 0.5) * 4;
-          sPos[i * 3 + 2] = -Math.random() * tunnelDepth;
-        }
-        const sGeo = new THREE.BufferGeometry();
-        sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
-        starPoints = new THREE.Points(
-          sGeo,
-          new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.035, transparent: true, opacity: 0.55 })
-        );
-        scene.add(starPoints);
-
-        // Floating player shield reticle at Z = -0.35 (clearly visible inside glass)
-        playerReticle = new THREE.Group();
-        const outer = new THREE.Mesh(
-          new THREE.RingGeometry(0.11, 0.135, 32),
-          new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
-        );
-        const dot = new THREE.Mesh(
-          new THREE.CircleGeometry(0.025, 16),
-          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
-        );
-        playerReticle.add(outer);
-        playerReticle.add(dot);
-        playerReticle.position.set(0, 0, -0.35);
-        scene.add(playerReticle);
-
-        updateWorldDimensions();
+      function spawnItem(customZ) {
+        const { hw, hh } = getPlayBounds();
+        const isStar = Math.random() < 0.32;
+        const x = (Math.random() * 2 - 1) * hw;
+        const y = (Math.random() * 2 - 1) * hh;
+        const z = typeof customZ === 'number' ? customZ : -(depth - 1 - Math.random() * 3);
+        items.push({
+          type: isStar ? 'star' : 'coin',
+          x,
+          y,
+          baseY: y,
+          z,
+          speed: isStar ? 4.4 + Math.random() * 1.2 : 3.5 + Math.random() * 0.9,
+          phase: Math.random() * Math.PI * 2,
+          spin: Math.random() * Math.PI * 2,
+          collected: false,
+        });
       }
 
-      function updateWorldDimensions() {
-        if (useCanvasFallback) {
-          resizeFallback();
-          return;
+      function seedItems() {
+        items.length = 0;
+        // Pre-fill 12 visible floating coins & stars across clear depth layers
+        for (let i = 0; i < 12; i++) {
+          const z = -3.5 - i * 1.9;
+          spawnItem(z);
         }
-        const w = Math.max(window.innerWidth, 1);
-        const h = Math.max(window.innerHeight, 1);
-        tunnelHeight = 2.0;
-        tunnelWidth = tunnelHeight * (w / h);
-        renderer.setSize(w, h);
-        rebuildTunnel();
       }
+      seedItems();
 
-      function rebuildTunnel() {
-        if (tunnelGroup) {
-          scene.remove(tunnelGroup);
-          tunnelGroup.traverse((c) => {
-            if (c.geometry) c.geometry.dispose();
-            if (c.material) c.material.dispose();
+      function burstParticles(sx, sy, color, count) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const spd = 70 + Math.random() * 170;
+          particles.push({
+            x: sx,
+            y: sy,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            life: 0.45 + Math.random() * 0.25,
+            maxLife: 0.7,
+            color,
+            size: 2.5 + Math.random() * 3.5,
           });
         }
-        movingRings.length = 0;
+      }
 
-        tunnelGroup = new THREE.Group();
-        const { hw, hh, pw, ph } = getPlayBounds();
-        const D = tunnelDepth;
+      function addPopup(sx, sy, text, color) {
+        popups.push({ x: sx, y: sy, text, color, life: 0.8, maxLife: 0.8 });
+      }
 
-        // Longitudinal corner & mid rails
-        const linePts = [];
-        const cRail = [
-          [-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh],
-          [0, -hh], [0, hh], [-hw, 0], [hw, 0],
-        ];
-        cRail.forEach(([x, y]) => {
-          linePts.push(x, y, 0.6, x, y, -D);
-        });
-        const railGeo = new THREE.BufferGeometry();
-        railGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePts, 3));
-        const railMat = new THREE.LineBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.42 });
-        tunnelGroup.add(new THREE.LineSegments(railGeo, railMat));
-
-        // Animated depth frame rings rushing toward the viewer
-        const ringCount = 12;
-        const ringPts = [
-          -hw, -hh, 0, hw, -hh, 0,
-          hw, -hh, 0, hw, hh, 0,
-          hw, hh, 0, -hw, hh, 0,
-          -hw, hh, 0, -hw, -hh, 0,
-        ];
-        for (let i = 0; i < ringCount; i++) {
-          const geo = new THREE.BufferGeometry();
-          geo.setAttribute('position', new THREE.Float32BufferAttribute(ringPts, 3));
-          const mat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 });
-          const ring = new THREE.LineSegments(geo, mat);
-          ring.position.z = -(i / ringCount) * D;
-          tunnelGroup.add(ring);
-          movingRings.push(ring);
+      // Draw crisp 5-point sparkling star
+      function drawStar(cx, cy, outerR, innerR, rot, fill, stroke) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const a = (i * Math.PI) / 5 - Math.PI / 2;
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
         }
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = Math.max(1.2, outerR * 0.1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
-        // Outer subtle floor/wall darkening planes
-        const backMat = new THREE.MeshBasicMaterial({ color: 0x060b17, side: THREE.BackSide });
-        const box = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.04, ph + 0.04, D), backMat);
-        box.position.set(0, 0, -D / 2);
-        tunnelGroup.add(box);
+      // Draw spinning 3D-looking gold coin
+      function drawCoin(cx, cy, r, spin) {
+        const stretch = Math.max(0.24, Math.abs(Math.cos(spin)));
+        ctx.save();
+        ctx.translate(cx, cy);
 
-        scene.add(tunnelGroup);
+        // Glow halo
+        const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.6);
+        glow.addColorStop(0, 'rgba(251, 191, 36, 0.35)');
+        glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Coin edge
+        ctx.fillStyle = '#b45309';
+        ctx.beginPath();
+        ctx.ellipse(2 * (1 - stretch), 0, r * stretch, r, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Coin face
+        const face = ctx.createLinearGradient(-r, -r, r, r);
+        face.addColorStop(0, '#fef08a');
+        face.addColorStop(0.5, '#fbbf24');
+        face.addColorStop(1, '#d97706');
+        ctx.fillStyle = face;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * stretch, r, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Inner ring shine
+        ctx.strokeStyle = 'rgba(254, 249, 195, 0.85)';
+        ctx.lineWidth = Math.max(1.2, r * 0.12);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.68 * stretch, r * 0.68, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.restore();
       }
 
       // ============================================================
-      // OBSTACLES (BARRIER WALL WITH SAFE CUTOUT) & COLLECTIBLE ORBS
-      // ============================================================
-      function clearEntities() {
-        if (!useCanvasFallback && scene) {
-          obstacles.forEach((o) => { if (o.group) scene.remove(o.group); });
-          orbs.forEach((orb) => { if (orb.mesh) scene.remove(orb.mesh); });
-        }
-        obstacles.length = 0;
-        orbs.length = 0;
-      }
-
-      function spawnWaveEntity() {
-        const { hw, hh, pw, ph } = getPlayBounds();
-        if (useCanvasFallback) {
-          const gapW = Math.max(pw * 0.36, pw * (0.48 - Math.min(state.wave - 1, 8) * 0.014));
-          const gapH = Math.max(ph * 0.36, ph * (0.48 - Math.min(state.wave - 1, 8) * 0.014));
-          const maxShiftX = Math.max(0.05, hw - gapW / 2 - 0.08);
-          const maxShiftY = Math.max(0.05, hh - gapH / 2 - 0.08);
-          const gapX = (Math.random() * 2 - 1) * maxShiftX;
-          const gapY = (Math.random() * 2 - 1) * maxShiftY;
-          obstacles.push({ group: null, z: -tunnelDepth, gapX, gapY, gapW, gapH, passed: false, hit: false });
-          if (Math.random() < 0.85) {
-            const ox = gapX + (Math.random() - 0.5) * Math.max(0, gapW * 0.35);
-            const oy = gapY + (Math.random() - 0.5) * Math.max(0, gapH * 0.35);
-            orbs.push({ mesh: null, z: -tunnelDepth + 0.12, x: ox, y: oy, collected: false });
-          }
-          return;
-        }
-        const group = new THREE.Group();
-
-        // Safe opening shrinks slightly as wave rises, stays fair on mobile
-        const gapW = Math.max(pw * 0.36, pw * (0.48 - Math.min(state.wave - 1, 8) * 0.014));
-        const gapH = Math.max(ph * 0.36, ph * (0.48 - Math.min(state.wave - 1, 8) * 0.014));
-
-        const maxShiftX = Math.max(0.05, hw - gapW / 2 - 0.08);
-        const maxShiftY = Math.max(0.05, hh - gapH / 2 - 0.08);
-        const gapX = (Math.random() * 2 - 1) * maxShiftX;
-        const gapY = (Math.random() * 2 - 1) * maxShiftY;
-
-        const wallMat = new THREE.MeshStandardMaterial({
-          color: 0xf43f5e,
-          emissive: 0x9f1239,
-          emissiveIntensity: 0.45,
-          roughness: 0.25,
-          metalness: 0.35,
-          transparent: true,
-          opacity: 0.9,
-        });
-        const thickness = 0.22;
-
-        function addSlab(cx, cy, w, h) {
-          if (w <= 0.02 || h <= 0.02) return;
-          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, thickness), wallMat);
-          m.position.set(cx, cy, 0);
-          group.add(m);
-        }
-
-        const gL = gapX - gapW / 2;
-        const gR = gapX + gapW / 2;
-        const gB = gapY - gapH / 2;
-        const gT = gapY + gapH / 2;
-
-        // Top, bottom, left, right slabs framing the safe cutout
-        addSlab(0, (gT + hh) / 2, pw, hh - gT);
-        addSlab(0, (-hh + gB) / 2, pw, gB - (-hh));
-        addSlab((-hw + gL) / 2, gapY, gL - (-hw), gapH);
-        addSlab((gR + hw) / 2, gapY, hw - gR, gapH);
-
-        // Glowing cyan outline around the safe opening so it reads effortlessly in 3D
-        const framePts = [
-          gL, gB, thickness / 2 + 0.01, gR, gB, thickness / 2 + 0.01,
-          gR, gB, thickness / 2 + 0.01, gR, gT, thickness / 2 + 0.01,
-          gR, gT, thickness / 2 + 0.01, gL, gT, thickness / 2 + 0.01,
-          gL, gT, thickness / 2 + 0.01, gL, gB, thickness / 2 + 0.01,
-        ];
-        const fGeo = new THREE.BufferGeometry();
-        fGeo.setAttribute('position', new THREE.Float32BufferAttribute(framePts, 3));
-        group.add(new THREE.LineSegments(fGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 })));
-
-        group.position.z = -tunnelDepth;
-        scene.add(group);
-        obstacles.push({ group, z: -tunnelDepth, gapX, gapY, gapW, gapH, passed: false, hit: false });
-
-        // Spawn a glowing gold collectible ring inside the safe gap!
-        if (Math.random() < 0.85) {
-          const orbMesh = new THREE.Mesh(
-            new THREE.TorusGeometry(0.11, 0.032, 16, 32),
-            new THREE.MeshStandardMaterial({
-              color: 0xfbbf24,
-              emissive: 0xd97706,
-              emissiveIntensity: 0.75,
-              metalness: 0.65,
-              roughness: 0.15,
-            })
-          );
-          const ox = gapX + (Math.random() - 0.5) * Math.max(0, gapW * 0.35);
-          const oy = gapY + (Math.random() - 0.5) * Math.max(0, gapH * 0.35);
-          orbMesh.position.set(ox, oy, -tunnelDepth + 0.12);
-          scene.add(orbMesh);
-          orbs.push({ mesh: orbMesh, z: -tunnelDepth + 0.12, x: ox, y: oy, collected: false });
-        }
-      }
-
-      // ============================================================
-      // OFF-AXIS PROJECTION & PLAYER POSITION
-      // ============================================================
-      function updateCameraAndPlayer() {
-        const { hw, hh } = getPlayBounds();
-        const px = Math.max(-hw + 0.14, Math.min(hw - 0.14, state.eyeX * hw * 0.96));
-        const py = Math.max(-hh + 0.14, Math.min(hh - 0.14, state.eyeY * hh * 0.96));
-
-        if (useCanvasFallback) {
-          return { px, py };
-        }
-
-        // Subtle off-axis camera frustum tracks player's head/position
-        const ex = px * 0.88;
-        const ey = py * 0.88;
-        const ez = baseEyeZ;
-
-        camera.position.set(ex, ey, ez);
-        camera.rotation.set(0, 0, 0);
-
-        const s = nearPlane / ez;
-        camera.projectionMatrix.makePerspective(
-          (-tunnelWidth / 2 - ex) * s,
-          (tunnelWidth / 2 - ex) * s,
-          (-tunnelHeight / 2 - ey) * s,
-          (tunnelHeight / 2 - ey) * s,
-          nearPlane,
-          farPlane
-        );
-        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-
-        // Update floating reticle slightly inside the window
-        playerReticle.position.set(px, py, -0.35);
-        return { px, py };
-      }
-
-      // ============================================================
-      // INPUT: POINTER, TOUCH, TILT, KEYBOARD, WEBCAM
+      // INPUT: POINTER, TOUCH, TILT, KEYBOARD, WEBCAM HEAD TRACKING
       // ============================================================
       function handlePointer(clientX, clientY) {
-        if (state.mode !== 'pointer') return;
-        const w = Math.max(window.innerWidth, 1);
-        const h = Math.max(window.innerHeight, 1);
-        state.rawX = (clientX / w) * 2 - 1;
-        state.rawY = -((clientY / h) * 2 - 1);
+        if (state.inputMode !== 'pointer') return;
+        state.rawX = (clientX / W) * 2 - 1;
+        state.rawY = -((clientY / H) * 2 - 1);
       }
-
       window.addEventListener('pointermove', (e) => handlePointer(e.clientX, e.clientY), { passive: true });
       window.addEventListener('touchmove', (e) => {
         if (e.touches && e.touches.length > 0) handlePointer(e.touches[0].clientX, e.touches[0].clientY);
       }, { passive: true });
 
       window.addEventListener('deviceorientation', (e) => {
-        if (state.mode !== 'pointer' || e.gamma === null || e.beta === null) return;
+        if (state.inputMode !== 'pointer' || e.gamma === null || e.beta === null) return;
         if (Math.abs(e.gamma) > 2 || Math.abs(e.beta - 45) > 3) {
           state.rawX = Math.max(-1, Math.min(1, e.gamma / 28));
           state.rawY = Math.max(-1, Math.min(1, -(e.beta - 45) / 28));
@@ -980,14 +607,11 @@
         else if (k === 'c') btnCam.click();
         else if (k === 'r') btnCal.click();
         else if (k === 'm') btnMute.click();
-        else if (k === ' ') {
-          if (state.phase === 'playing' || state.phase === 'paused') {
-            e.preventDefault();
-            togglePause();
-          }
+        else if (k === ' ' && (state.phase === 'playing' || state.phase === 'paused')) {
+          e.preventDefault();
+          togglePause();
         }
       });
-
       window.addEventListener('keyup', (e) => {
         const k = e.key.toLowerCase();
         if (k === 'arrowleft' || k === 'a') state.keys.left = false;
@@ -996,11 +620,10 @@
         else if (k === 'arrowdown' || k === 's') state.keys.down = false;
       });
 
-      // Webcam Head Tracking (MediaPipe GPU -> CPU fallback -> motion centroid)
+      // Webcam Head Tracking (MediaPipe GPU -> CPU fallback -> motion fallback)
       let mediaStream = null;
       let faceLandmarker = null;
       let lastVideoTime = -1;
-
       const motionCanvas = document.createElement('canvas');
       motionCanvas.width = 80;
       motionCanvas.height = 60;
@@ -1009,14 +632,14 @@
       let mX = 0, mY = 0;
 
       function updateModeUI() {
-        hudMode.textContent = state.mode === 'camera'
+        hudMode.textContent = state.inputMode === 'camera'
           ? (state.trackerEngine === 'mediapipe' ? 'Head Cam' : 'Cam Motion')
           : 'Pointer';
         btnCamLabel.textContent = state.cameraActive ? 'Stop Cam' : 'Cam';
-        camDot.className = 'w-2 h-2 rounded-full ' + (
-          state.mode === 'camera' && state.faceDetected
+        camDot.className = 'w-2.5 h-2.5 sm:w-2 sm:h-2 rounded-full ' + (
+          state.inputMode === 'camera' && state.faceDetected
             ? 'bg-emerald-400 pulse-dot'
-            : state.mode === 'camera'
+            : state.inputMode === 'camera'
               ? 'bg-amber-400 pulse-dot'
               : 'bg-sky-400'
         );
@@ -1059,7 +682,7 @@
       async function startCamera(autoStartGame) {
         if (state.cameraActive || state.cameraLoading) return;
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          showToast('Camera blocked here — save HTML to play on HTTPS', 3200);
+          showToast('Camera blocked here — host on HTTPS for mobile cam', 3000);
           return;
         }
         state.cameraLoading = true;
@@ -1072,7 +695,7 @@
           webcamVideo.srcObject = mediaStream;
           await webcamVideo.play();
           state.cameraActive = true;
-          state.mode = 'camera';
+          state.inputMode = 'camera';
           state.autoCalibrated = false;
           pipLabel.textContent = 'Loading AI…';
           updateModeUI();
@@ -1082,17 +705,17 @@
           if (lm) {
             state.trackerEngine = 'mediapipe';
             pipLabel.textContent = 'Head Track';
-            showToast('Head tracking active — lean to dodge!');
+            showToast('Head tracking active — catch coins & stars!');
           } else {
             state.trackerEngine = 'motion';
             pipLabel.textContent = 'Motion Cam';
-            showToast('Motion fallback active — lean to steer');
+            showToast('Motion fallback active');
           }
           updateModeUI();
         } catch (err) {
-          showToast('Camera unavailable here — using Mouse / Touch', 3200);
+          showToast('Camera unavailable here — using Pointer mode', 3000);
           state.cameraActive = false;
-          state.mode = 'pointer';
+          state.inputMode = 'pointer';
           updateModeUI();
           if (autoStartGame) startGame();
         } finally {
@@ -1111,15 +734,15 @@
         state.autoCalibrated = false;
         lastVideoTime = -1;
         state.trackerEngine = 'none';
-        state.mode = 'pointer';
+        state.inputMode = 'pointer';
         prevFrame = null;
         updateModeUI();
       }
 
       function processCamera(nowMs) {
         if (!state.cameraActive || !webcamVideo.videoWidth || webcamVideo.readyState < 2) return;
-        const ow = pipWrap.clientWidth || 148;
-        const oh = pipWrap.clientHeight || 111;
+        const ow = pipWrap.clientWidth || 140;
+        const oh = pipWrap.clientHeight || 105;
         if (pipOverlay.width !== ow || pipOverlay.height !== oh) {
           pipOverlay.width = ow;
           pipOverlay.height = oh;
@@ -1138,7 +761,6 @@
               const reX = (pts[362].x + pts[263].x) * 0.5;
               const reY = (pts[362].y + pts[263].y) * 0.5;
               const nose = pts[1] || { x: (leX + reX) * 0.5, y: (leY + reY) * 0.5 };
-
               const trackX = ((leX + reX) * 0.5) * 0.7 + nose.x * 0.3;
               const trackY = ((leY + reY) * 0.5) * 0.7 + nose.y * 0.3;
 
@@ -1150,12 +772,11 @@
                 state.calY = state.rawY;
                 state.autoCalibrated = true;
               }
-
               state.faceDetected = true;
               state.lastFaceSeen = nowMs;
 
               pipCtx.strokeStyle = '#34d399';
-              pipCtx.lineWidth = 1.5;
+              pipCtx.lineWidth = 1.6;
               pipCtx.beginPath();
               pipCtx.arc((1 - trackX) * ow, trackY * oh, 9, 0, Math.PI * 2);
               pipCtx.stroke();
@@ -1204,40 +825,42 @@
       }
 
       // ============================================================
-      // GAME FLOW & HUD UPDATES
+      // GAME FLOW & UI
       // ============================================================
       function updateHUD() {
         hudScore.textContent = Math.floor(state.score).toLocaleString();
         hudBest.textContent = Math.floor(state.best).toLocaleString();
-        hudComboPill.textContent = 'x' + state.combo;
-        hudSpeed.textContent = (state.speed / 4.6).toFixed(1) + 'x';
-        hudLevel.textContent = 'Wave ' + state.wave;
+        hudCombo.textContent = 'x' + state.combo;
+        hudTimer.textContent = state.gameMode === 'endless' ? '∞' : Math.ceil(Math.max(0, state.timeLeft));
+        hudCaught.textContent = (state.coinsCaught + state.starsCaught) + ' caught';
+      }
 
-        const pips = hudLives.querySelectorAll('.life-pip');
-        pips.forEach((p, idx) => {
-          p.className = 'life-pip w-3 h-3 rounded-full transition-all ' + (
-            idx < state.lives
-              ? 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]'
-              : 'bg-slate-700/70'
-          );
-        });
+      function setGameMode(m) {
+        state.gameMode = m;
+        btnModeTimed.className = 'rounded-lg py-1.5 text-xs font-semibold cursor-pointer border ' + (
+          m === 'timed'
+            ? 'bg-sky-500/25 text-sky-200 border-sky-400/40'
+            : 'text-slate-400 hover:text-slate-200 border-transparent'
+        );
+        btnModeEndless.className = 'rounded-lg py-1.5 text-xs font-semibold cursor-pointer border ' + (
+          m === 'endless'
+            ? 'bg-sky-500/25 text-sky-200 border-sky-400/40'
+            : 'text-slate-400 hover:text-slate-200 border-transparent'
+        );
       }
 
       function startGame() {
         ensureAudio();
-        clearEntities();
         state.phase = 'playing';
         state.score = 0;
-        state.lives = 3;
         state.combo = 1;
         state.comboTimer = 0;
-        state.orbsCollected = 0;
-        state.wave = 1;
-        state.speed = 4.6;
-        state.maxSpeedMult = 1.0;
-        state.spawnTimer = 0.35;
-        state.invulnTimer = 0;
-
+        state.timeLeft = 60;
+        state.coinsCaught = 0;
+        state.starsCaught = 0;
+        particles.length = 0;
+        popups.length = 0;
+        seedItems();
         startOverlay.classList.add('hidden');
         gameoverOverlay.classList.add('hidden');
         iconPause.classList.remove('hidden');
@@ -1260,227 +883,312 @@
         }
       }
 
-      function triggerGameOver() {
+      function finishRound() {
         state.phase = 'gameover';
-        sfxGameOver();
+        sfxFinish();
         if (state.score > state.best) {
           state.best = Math.floor(state.score);
-          try { localStorage.setItem('depth_dodger_best', String(state.best)); } catch (e) {}
+          try { localStorage.setItem('star_catcher_best', String(state.best)); } catch (e) {}
         }
         goScore.textContent = Math.floor(state.score).toLocaleString();
         goBest.textContent = Math.floor(state.best).toLocaleString();
-        goStats.textContent = `Orbs collected: ${state.orbsCollected} • Max speed: ${state.maxSpeedMult.toFixed(1)}x`;
+        goStats.textContent = `Coins: ${state.coinsCaught} • Stars: ${state.starsCaught}`;
         gameoverOverlay.classList.remove('hidden');
         updateHUD();
       }
 
-      function flashOverlay(el, dur) {
-        el.style.opacity = '1';
-        setTimeout(() => { el.style.opacity = '0'; }, dur || 140);
-      }
-
-      // Button events
+      btnModeTimed.addEventListener('click', () => setGameMode('timed'));
+      btnModeEndless.addEventListener('click', () => setGameMode('endless'));
       btnStartPlay.addEventListener('click', startGame);
       btnStartCam.addEventListener('click', () => startCamera(true));
       btnRestart.addEventListener('click', startGame);
       btnSaveStart.addEventListener('click', saveSelfHtml);
-      btnGoSave.addEventListener('click', saveSelfHtml);
       btnPause.addEventListener('click', togglePause);
 
       btnCam.addEventListener('click', () => {
         if (state.cameraActive) stopCamera();
         else startCamera(false);
       });
-
       btnCal.addEventListener('click', () => {
         state.calX = state.rawX;
         state.calY = state.rawY;
         showToast('Center calibrated');
       });
-
       btnMute.addEventListener('click', () => {
         muted = !muted;
         iconSoundOn.classList.toggle('hidden', muted);
         iconSoundOff.classList.toggle('hidden', !muted);
       });
 
-      window.addEventListener('resize', updateWorldDimensions);
-
       // ============================================================
-      // MAIN LOOP
+      // MAIN RENDER & UPDATE LOOP
       // ============================================================
-      let rafId = null;
       let lastTime = performance.now();
-      let lastHud = 0;
+      let gridPhase = 0;
 
       function animate(now) {
-        rafId = requestAnimationFrame(animate);
+        requestAnimationFrame(animate);
         const dt = Math.min((now - lastTime) / 1000, 0.05);
         lastTime = now;
+        const t = now * 0.001;
 
-        // Keyboard steering
-        const keySpeed = 2.0;
-        if (state.mode === 'pointer') {
-          if (state.keys.left) state.rawX = Math.max(-1, state.rawX - keySpeed * dt);
-          if (state.keys.right) state.rawX = Math.min(1, state.rawX + keySpeed * dt);
-          if (state.keys.up) state.rawY = Math.min(1, state.rawY + keySpeed * dt);
-          if (state.keys.down) state.rawY = Math.max(-1, state.rawY - keySpeed * dt);
-        }
-
-        if (state.mode === 'camera') {
+        if (state.inputMode === 'pointer') {
+          const ks = 2.0;
+          if (state.keys.left) state.rawX = Math.max(-1, state.rawX - ks * dt);
+          if (state.keys.right) state.rawX = Math.min(1, state.rawX + ks * dt);
+          if (state.keys.up) state.rawY = Math.min(1, state.rawY + ks * dt);
+          if (state.keys.down) state.rawY = Math.max(-1, state.rawY - ks * dt);
+        } else {
           processCamera(now);
         }
 
-        const targetX = Math.max(-1.05, Math.min(1.05, state.rawX - state.calX));
-        const targetY = Math.max(-1.05, Math.min(1.05, state.rawY - state.calY));
-        state.eyeX += (targetX - state.eyeX) * 0.22;
-        state.eyeY += (targetY - state.eyeY) * 0.22;
+        const tx = Math.max(-1.1, Math.min(1.1, state.rawX - state.calX));
+        const ty = Math.max(-1.1, Math.min(1.1, state.rawY - state.calY));
+        state.eyeX += (tx - state.eyeX) * 0.22;
+        state.eyeY += (ty - state.eyeY) * 0.22;
 
-        const { px, py } = updateCameraAndPlayer();
+        const { hw, hh } = getPlayBounds();
+        const px = Math.max(-hw, Math.min(hw, state.eyeX * hw * 1.05));
+        const py = Math.max(-hh, Math.min(hh, state.eyeY * hh * 1.05));
+        const ex = px * 0.72;
+        const ey = py * 0.72;
 
-        // Ambient tunnel motion on start screen too
-        const scrollSpeed = state.phase === 'playing' ? state.speed : 2.2;
-        if (state.phase !== 'paused') {
-          movingRings.forEach((r) => {
-            r.position.z += scrollSpeed * dt;
-            if (r.position.z > 0.6) r.position.z -= tunnelDepth;
-          });
-          if (starPoints) {
-            const pos = starPoints.geometry.attributes.position.array;
-            for (let i = 2; i < pos.length; i += 3) {
-              pos[i] += scrollSpeed * 1.15 * dt;
-              if (pos[i] > 1.2) pos[i] -= tunnelDepth;
-            }
-            starPoints.geometry.attributes.position.needsUpdate = true;
-          }
-        }
-
+        // Timer & combo decay
         if (state.phase === 'playing') {
-          state.score += dt * 12 * state.combo;
-          state.wave = 1 + Math.floor(state.score / 220);
-          state.speed = Math.min(11.5, 4.6 + (state.wave - 1) * 0.55);
-          state.maxSpeedMult = Math.max(state.maxSpeedMult, state.speed / 4.6);
-
-          if (state.invulnTimer > 0) {
-            state.invulnTimer -= dt;
-            if (playerReticle) playerReticle.visible = Math.floor(now / 80) % 2 === 0;
-          } else if (playerReticle) {
-            playerReticle.visible = true;
+          if (state.gameMode === 'timed') {
+            state.timeLeft -= dt;
+            if (state.timeLeft <= 0) {
+              state.timeLeft = 0;
+              finishRound();
+            }
           }
-
           if (state.combo > 1) {
             state.comboTimer -= dt;
             if (state.comboTimer <= 0) state.combo = 1;
           }
+        }
 
-          // Spawn obstacles
-          state.spawnTimer -= dt;
-          if (state.spawnTimer <= 0) {
-            spawnWaveEntity();
-            state.spawnTimer = Math.max(1.05, 2.55 - (state.wave - 1) * 0.14);
+        // Background gradient (clear deep night sky — zero muddy fog!)
+        const bg = ctx.createRadialGradient(W * 0.5, H * 0.45, 20, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
+        bg.addColorStop(0, '#102145');
+        bg.addColorStop(0.55, '#091229');
+        bg.addColorStop(1, '#040814');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle recessed 3D depth grid lines (gives unmistakable parallax window feel!)
+        const rw = worldW * 0.5;
+        const rh = worldH * 0.5;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.lineWidth = 1;
+        [[-rw, -rh], [rw, -rh], [rw, rh], [-rw, rh], [0, -rh], [0, rh], [-rw, 0], [rw, 0]].forEach(([rx, ry]) => {
+          const p1 = project(rx, ry, 0, ex, ey);
+          const p2 = project(rx, ry, -depth, ex, ey);
+          if (!p1 || !p2) return;
+          ctx.beginPath();
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.stroke();
+        });
+
+        const ringCount = 8;
+        if (state.phase !== 'paused') {
+          gridPhase = (gridPhase + 3.2 * dt) % (depth / ringCount);
+        }
+        for (let i = 0; i < ringCount; i++) {
+          const z = -(i * (depth / ringCount)) + gridPhase;
+          const a = Math.max(0.08, 0.34 - Math.abs(z) / (depth * 1.25));
+          const c1 = project(-rw, -rh, z, ex, ey);
+          const c2 = project(rw, -rh, z, ex, ey);
+          const c3 = project(rw, rh, z, ex, ey);
+          const c4 = project(-rw, rh, z, ex, ey);
+          if (!c1 || !c2 || !c3 || !c4) continue;
+          ctx.strokeStyle = `rgba(56, 189, 248, ${a.toFixed(2)})`;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(c1.x, c1.y);
+          ctx.lineTo(c2.x, c2.y);
+          ctx.lineTo(c3.x, c3.y);
+          ctx.lineTo(c4.x, c4.y);
+          ctx.closePath();
+          ctx.stroke();
+        }
+
+        // Ambient twinkling background stars
+        bgStars.forEach((bs) => {
+          if (state.phase !== 'paused') {
+            bs.z += 2.2 * dt;
+            if (bs.z > 0.5) bs.z = -depth;
+          }
+          const p = project(bs.x, bs.y, bs.z, ex, ey);
+          if (!p) return;
+          const r = Math.max(0.9, Math.min(3.2, bs.size * p.s * 1.3));
+          ctx.fillStyle = `rgba(224, 242, 254, ${Math.min(0.85, 0.3 + p.s * 0.45).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Update & draw floating coins and stars sorted back-to-front (painter's algorithm)
+        const catchZ = -0.35;
+        for (let i = items.length - 1; i >= 0; i--) {
+          const it = items[i];
+          if (state.phase !== 'paused') {
+            it.z += (state.phase === 'playing' ? it.speed : it.speed * 0.45) * dt;
+            it.spin += (it.type === 'coin' ? 3.2 : 1.7) * dt;
+            it.y = it.baseY + Math.sin(t * 2.1 + it.phase) * 0.08;
           }
 
-          // Move & check obstacle collisions at glass plane Z = -0.35
-          const hitZ = -0.35;
-          for (let i = obstacles.length - 1; i >= 0; i--) {
-            const o = obstacles[i];
-            o.z += state.speed * dt;
-            if (o.group) o.group.position.z = o.z;
-
-            if (!o.passed && o.z >= hitZ - 0.12 && o.z <= hitZ + 0.16) {
-              const pad = 0.08; // forgiving player radius
-              const insideGap =
-                px >= o.gapX - o.gapW / 2 + pad &&
-                px <= o.gapX + o.gapW / 2 - pad &&
-                py >= o.gapY - o.gapH / 2 + pad &&
-                py <= o.gapY + o.gapH / 2 - pad;
-
-              if (!insideGap && !o.hit && state.invulnTimer <= 0) {
-                o.hit = true;
-                state.lives -= 1;
-                state.combo = 1;
-                state.invulnTimer = 1.25;
-                sfxHit();
-                flashOverlay(hitFlash, 220);
-                if (state.lives <= 0) {
-                  triggerGameOver();
+          if (state.phase === 'playing' && !it.collected && it.z >= catchZ - 0.55 && it.z <= catchZ + 0.75) {
+            const dist = Math.hypot(px - it.x, py - it.y);
+            if (dist < (it.type === 'star' ? 0.34 : 0.36)) {
+              it.collected = true;
+              const p = project(it.x, it.y, it.z, ex, ey);
+              if (it.type === 'star') {
+                state.starsCaught += 1;
+                state.combo = Math.min(10, state.combo + 1);
+                state.comboTimer = 6.0;
+                const pts = 25 * state.combo;
+                state.score += pts;
+                sfxStar(state.combo);
+                if (p) {
+                  burstParticles(p.x, p.y, '#38bdf8', 16);
+                  addPopup(p.x, p.y, '+' + pts, '#67e8f9');
+                }
+              } else {
+                state.coinsCaught += 1;
+                state.comboTimer = Math.max(state.comboTimer, 4.0);
+                const pts = 10 * state.combo;
+                state.score += pts;
+                sfxCoin(state.combo);
+                if (p) {
+                  burstParticles(p.x, p.y, '#fbbf24', 10);
+                  addPopup(p.x, p.y, '+' + pts, '#fde047');
                 }
               }
             }
-
-            if (!o.passed && o.z > hitZ + 0.25) {
-              o.passed = true;
-              if (!o.hit) {
-                state.score += 25 * state.combo;
-                sfxDodge();
-              }
-            }
-
-            if (o.z > 2.6) {
-              if (!useCanvasFallback && o.group) scene.remove(o.group);
-              obstacles.splice(i, 1);
-            }
           }
 
-          // Move & collect gold orbs
-          for (let i = orbs.length - 1; i >= 0; i--) {
-            const orb = orbs[i];
-            orb.z += state.speed * dt;
-            if (orb.mesh) {
-              orb.mesh.position.z = orb.z;
-              orb.mesh.rotation.y += 2.6 * dt;
-              orb.mesh.rotation.x += 1.4 * dt;
-            }
-
-            if (!orb.collected && Math.abs(orb.z - hitZ) < 0.42) {
-              const dist = Math.hypot(px - orb.x, py - orb.y);
-              if (dist < 0.34) {
-                orb.collected = true;
-                if (orb.mesh) orb.mesh.visible = false;
-                state.orbsCollected += 1;
-                state.combo = Math.min(8, state.combo + 1);
-                state.comboTimer = 5.5;
-                state.score += 50 * state.combo;
-                sfxCollect(state.combo);
-                flashOverlay(collectFlash, 130);
-              }
-            }
-
-            if (orb.z > 2.6) {
-              if (!useCanvasFallback && orb.mesh) scene.remove(orb.mesh);
-              orbs.splice(i, 1);
-            }
+          if (it.collected || it.z > 1.3) {
+            items.splice(i, 1);
+            spawnItem(-(depth - 1 - Math.random() * 4));
           }
         }
 
-        if (useCanvasFallback) {
-          drawFallbackScene(px, py, dt, now);
-        } else {
-          renderer.render(scene, camera);
-        }
+        // Draw back-to-front so closer items clearly overlap farther ones
+        items.sort((a, b) => a.z - b.z);
+        items.forEach((it) => {
+          if (it.collected) return;
+          const p = project(it.x, it.y, it.z, ex, ey);
+          if (!p) return;
 
-        if (now - lastHud > 75) {
-          lastHud = now;
-          updateHUD();
-          if (state.mode === 'camera') {
-            camDot.className = 'w-2 h-2 rounded-full ' + (state.faceDetected ? 'bg-emerald-400 pulse-dot' : 'bg-amber-400 pulse-dot');
+          const baseSize = it.type === 'star' ? 0.17 : 0.15;
+          const r = Math.max(6, Math.min(62, baseSize * p.s * (H / worldH)));
+
+          // Subtle tether dot on back wall so depth reads effortlessly
+          const bp = project(it.x, it.y, -depth, ex, ey);
+          if (bp && it.z > -depth + 2) {
+            ctx.strokeStyle = it.type === 'star' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(251, 191, 36, 0.12)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(bp.x, bp.y);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
           }
+
+          // Extra brightness halo as item nears the catch plane
+          const nearBoost = Math.max(0, 1 - Math.abs(it.z - catchZ) / 5.5);
+          if (nearBoost > 0.15) {
+            ctx.strokeStyle = it.type === 'star'
+              ? `rgba(103, 232, 249, ${(nearBoost * 0.55).toFixed(2)})`
+              : `rgba(253, 224, 71, ${(nearBoost * 0.5).toFixed(2)})`;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r * (1.28 + nearBoost * 0.18), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          if (it.type === 'coin') {
+            drawCoin(p.x, p.y, r, it.spin);
+          } else {
+            // Cyan glowing star
+            const sg = ctx.createRadialGradient(p.x, p.y, r * 0.1, p.x, p.y, r * 1.7);
+            sg.addColorStop(0, 'rgba(56, 189, 248, 0.5)');
+            sg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            ctx.fillStyle = sg;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r * 1.7, 0, Math.PI * 2);
+            ctx.fill();
+            drawStar(p.x, p.y, r * 1.15, r * 0.48, it.spin, '#67e8f9', '#f0f9ff');
+          }
+        });
+
+        // Player catcher reticle right inside glass plane
+        const rp = project(px, py, catchZ, ex, ey);
+        if (rp) {
+          const rr = Math.max(18, Math.min(44, 0.16 * rp.s * (H / worldH)));
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rr + 6 + Math.sin(t * 6) * 2, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vy += 120 * dt;
+          pt.life -= dt;
+          if (pt.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Floating score popups
+        ctx.font = '800 16px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pop = popups[i];
+          pop.y -= 48 * dt;
+          pop.life -= dt;
+          if (pop.life <= 0) {
+            popups.splice(i, 1);
+            continue;
+          }
+          ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+          ctx.fillStyle = pop.color;
+          ctx.fillText(pop.text, pop.x, pop.y);
+        }
+        ctx.globalAlpha = 1;
+
+        updateHUD();
+        if (state.inputMode === 'camera') {
+          camDot.className = 'w-2.5 h-2.5 sm:w-2 sm:h-2 rounded-full ' + (state.faceDetected ? 'bg-emerald-400 pulse-dot' : 'bg-amber-400 pulse-dot');
         }
       }
 
-      function boot() {
-        if (renderer || useCanvasFallback) return;
-        initThree();
-        updateModeUI();
-        if (rafId) cancelAnimationFrame(rafId);
-        lastTime = performance.now();
-        rafId = requestAnimationFrame(animate);
-      }
-      if (document.readyState === 'complete' || document.readyState === 'interactive') {
-        boot();
-      } else {
-        window.addEventListener('load', boot);
-      }
+      updateModeUI();
+      requestAnimationFrame(animate);
     })();
   </script>
 </body>
